@@ -18,12 +18,15 @@ const COMMANDS = {move_joints: "Di chuyển khớp", home: "Về home", move_fla
 const PLANNER_KEYS = ["speed_scale", "min_clearance_m", "via_height_m"];
 const CARTESIAN_KEYS = ["timeout_s", "resolution_m", "inflation_m", "attempts"];
 
-// VLM chạy ở đâu -> cách khởi động service edge khi không kết nối được
-const VLM_HINTS = {
-  laptop: "Trên laptop cần chạy llama-server và service edge, từ thư mục repo: " +
-    "EDGE_ROOT=~/edge_vlm_pc bash edge/setup/run_server.sh, rồi python -m edge.server.",
-  uno_q: "Trên board cần chạy llama-server và service edge (edge/README.md); trên PC: " +
-    "adb forward tcp:8091 tcp:8090 (hoặc ssh -N -L 8091:127.0.0.1:8090 arduino@<ip>).",
+// lệnh khởi động service VLM bằng tay (server gửi theo config) -> tiêu đề hiện trong popup lỗi
+const COMMAND_TITLES = {
+  llama: "Terminal 1: llama-server (nạp model)",
+  edge: "Terminal 2: service edge (perception + gọi VLM)",
+  check: "Kiểm tra: phải trả \"status\": \"ok\"",
+  board_llama: "Trên board, terminal 1: llama-server",
+  board_edge: "Trên board, terminal 2: service edge",
+  forward_adb: "Trên PC: forward cổng qua cáp USB (adb)",
+  forward_ssh: "Hoặc qua Wi-Fi: SSH tunnel (thay <ip> bằng IP của board)",
 };
 const SWATCH = {red: "#d93a3a", green: "#3fb24a", blue: "#3a6fd9", yellow: "#e0c030", orange: "#e08a2a",
   purple: "#9a4fd0", black: "#111111"};
@@ -157,7 +160,7 @@ function build(info) {
     const select = $("vlm-backend");
     const current = select.value;
     select.replaceChildren(...info.vlm.backends.map((b) =>
-      Object.assign(el("option", "", `${b.label} (${b.url})`), {value: b.key})));
+      Object.assign(el("option", "", `${b.label} (${b.url}${b.autostart ? ", tự khởi động" : ""})`), {value: b.key})));
     if (current) select.value = current;
   }
 }
@@ -280,7 +283,8 @@ function renderVlm(v, busy) {
   $("vlm-run").disabled = busy || running;
   $("vlm-show").disabled = !v || running;
   let status = "";
-  if (running) status = `đang chạy trên ${v.label}… ${fmt(v.elapsed_s, 1)} s`;
+  if (running && v.phase === "starting") status = `đang khởi động VLM trên ${v.label} (nạp model)… ${fmt(v.elapsed_s, 1)} s`;
+  else if (running) status = `đang chạy trên ${v.label}… ${fmt(v.elapsed_s, 1)} s`;
   else if (v && v.state === "done") status = `lần ${v.id}: ${v.steps.length} nhiệm vụ, ${fmt(v.round_trip_s, 1)} s`;
   else if (v && v.state === "error") status = `lần ${v.id}: lỗi`;
   $("vlm-status").textContent = status;
@@ -298,6 +302,25 @@ function chip(color) {
   return node;
 }
 
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Đã copy lệnh", "ok");
+  } catch (e) {
+    toast("Trình duyệt không cho copy tự động: bôi đen lệnh rồi Ctrl+C", "error");
+  }
+}
+
+function commandBlock(c) {
+  const box = el("div", "cmd");
+  const row = el("div", "cmd-row");
+  const copy = el("button", "", "Copy");
+  copy.addEventListener("click", () => copyText(c.command));
+  row.append(el("pre", "", c.command), copy);
+  box.append(el("div", "cmd-title", COMMAND_TITLES[c.key] || c.key), row);
+  return box;
+}
+
 function kvBox(entries) {
   const box = el("div", "kv");
   renderKV(box, entries);
@@ -313,7 +336,15 @@ function showVlm(v) {
   $("vlm-title").textContent = failed ? `VLM lỗi · ${v.label}` : `Nhiệm vụ VLM đưa ra · ${v.label}`;
   const parts = [kvBox([["Câu lệnh", v.instruction], ["Service", v.url], ["Khứ hồi", `${fmt(v.round_trip_s, 2)} s`]])];
   if (failed) {
-    parts.push(el("p", "bad", v.error), el("p", "muted", VLM_HINTS[v.backend] || ""));
+    parts.push(el("p", "bad pre", v.error));
+    const backend = ((UI.info && UI.info.vlm && UI.info.vlm.backends) || []).find((b) => b.key === v.backend);
+    if (backend) {
+      const intro = backend.autostart
+        ? "Web UI đã thử tự khởi động llama-server và service edge trên laptop nhưng không được (lỗi ở trên). " +
+          "Có thể chạy tay, mỗi lệnh trong một terminal:"
+        : backend.key === "uno_q" ? "Chạy service trên board, rồi forward cổng về PC:" : "Chạy service rồi kiểm tra:";
+      parts.push(el("h3", "", "Cách khởi động"), el("p", "muted", intro), ...backend.commands.map(commandBlock));
+    }
   } else {
     const steps = el("ol", "vlm-steps");
     for (const s of v.steps) {
@@ -359,6 +390,7 @@ function showVlm(v) {
       el("h3", "", "Thời gian"),
       kvBox([["Giải mã ảnh", ms(t.decode)], ["Perception", ms(t.perception)], ["VLM", ms(t.vlm)],
         ["Tổng trong service", ms(t.total)], ["Khứ hồi từ PC", ms(v.round_trip_s * 1000)],
+        ...(v.startup_s ? [["Khởi động service trên laptop", `${fmt(v.startup_s, 1)} s`]] : []),
         ["Prompt", `${model.prompt_version ?? "–"} · token vào ${usage.prompt_tokens ?? "–"}, ` +
           `ra ${usage.completion_tokens ?? "–"}`]]));
   }

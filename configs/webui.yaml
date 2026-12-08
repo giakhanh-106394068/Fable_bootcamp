@@ -14,3 +14,11 @@ min_motion_s: 0.6
 vlm_laptop_url: http://127.0.0.1:8090
 vlm_board_url: http://127.0.0.1:8091
 vlm_timeout_s: 180            # một request /v1/plan, gồm cả truyền ảnh
+# Chế độ laptop: khi service ở vlm_laptop_url chưa chạy, web UI tự chạy llama-server (edge/setup/run_server.sh)
+# và `python -m edge.server`, rồi tắt chúng khi web UI dừng. Đặt false nếu muốn tự chạy hai service này.
+vlm_laptop_autostart: true
+vlm_laptop_root: ~/edge_vlm_pc              # llama.cpp/build/bin/llama-server và models/ (EDGE_ROOT)
+vlm_laptop_model: LFM2.5-VL-450M-Q8_0.gguf  # SmolVLM: SmolVLM-500M-Instruct-Q8_0.gguf
+vlm_laptop_mmproj: mmproj-LFM2.5-VL-450m-Q8_0.gguf  # SmolVLM: mmproj-SmolVLM-500M-Instruct-Q8_0.gguf
+vlm_laptop_llama_port: 8080
+vlm_startup_timeout_s: 120    # nạp model đến khi service edge báo sẵn sàng

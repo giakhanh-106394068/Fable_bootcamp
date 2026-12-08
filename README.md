@@ -74,13 +74,14 @@ VLM đưa ra (gắp khối nào, đặt vào ô nào) và so với cách đọc 
 các khối perception thấy cùng sai số so với mô phỏng, và thời gian từng phần. **Xem kết quả** mở lại popup. Kết quả
 chỉ để xem: robot không tự chạy theo. Địa chỉ đặt trong `configs/webui.yaml`.
 
-- **laptop** (`vlm_laptop_url`, `http://127.0.0.1:8090`): build llama.cpp và tải model theo `edge/README.md` với
-  `EDGE_ROOT=~/edge_vlm_pc`. Sau đó mở hai terminal ở repo root:
-
-  ```bash
-  EDGE_ROOT=~/edge_vlm_pc bash edge/setup/run_server.sh   # llama-server :8080; LFM2.5-VL: thêm MODEL=... MMPROJ=...
-  python -m edge.server                                    # service VLM + perception :8090
-  ```
+- **laptop** (`vlm_laptop_url`, `http://127.0.0.1:8090`): cần build llama.cpp và tải model một lần theo
+  `edge/README.md`, với `EDGE_ROOT=~/edge_vlm_pc`. Sau đó không cần mở thêm terminal.
+  - Lần bấm đầu, web UI tự chạy llama-server (:8080, model `vlm_laptop_model`, mặc định LFM2.5-VL-450M) và service
+    edge (:8090). Cả hai tắt khi web UI dừng.
+  - Log của hai tiến trình nằm trong thư mục run: `llama-server.log`, `edge-server.log`.
+  - Nếu hai service đã chạy sẵn, web UI dùng luôn và không tắt chúng.
+  - Muốn tự chạy bằng tay thì đặt `vlm_laptop_autostart: false`. Khi không kết nối được, popup lỗi hiện các lệnh
+    cần chạy, kèm nút Copy.
 
 - **Arduino UNO Q** (`vlm_board_url`, `http://127.0.0.1:8091`): chạy llama-server và service trên board theo
   `edge/README.md` (bước 5 và 7). Trên PC, forward cổng bằng `adb forward tcp:8091 tcp:8090`, hoặc

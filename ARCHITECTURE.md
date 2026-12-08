@@ -261,9 +261,10 @@ Executor chạy lần lượt từng bước:
 | Benchmark task plan | `scripts/vlm_stage_a.py` | **Đã có**: gọi thẳng llama-server |
 | HTTP client của PC | `src/fable_robot/runtime/edge_client.py` | **Đã có**: stdlib `urllib` + numpy + Pillow; mọi lỗi (không kết nối, timeout, HTTP 4xx/5xx, reply sai dạng) thành `EdgeClientError` |
 | Gọi VLM từ web UI | `webui/session.py` (`vlm_plan`), `static/app.js` (popup) | **Đã có**: chọn laptop hoặc UNO Q; worker gửi request, mô phỏng vẫn chạy; chỉ hiển thị, robot không chạy theo |
+| Tự khởi động service trên laptop | `src/fable_robot/runtime/edge_local.py` | **Đã có**: llama-server + service edge là tiến trình con của web UI, log trong thư mục run |
 | Kiểm tra plan với cảnh và `objects` | `_vlm_review` trong `webui/session.py` | Một phần, chỉ để hiển thị: màu/ô có trong cảnh, khối được nhìn thấy, không lặp khối, cảnh đổi từ lúc chụp, so với cách đọc theo luật (`baseline_plan`). Executor sẽ cần bản dùng chung, ví dụ trong `tasks/plan.py` |
 | Executor nhiều bước | `src/fable_robot/runtime/executor.py` (đề xuất) | Chưa có. Bên trên vòng episode hiện có |
-| Cấu hình host/port/timeout | `configs/webui.yaml`: `vlm_laptop_url`, `vlm_board_url`, `vlm_timeout_s` | **Đã có**: loader chỉ nhận URL `http://host:port` |
+| Cấu hình host/port/timeout | `configs/webui.yaml`: `vlm_laptop_url`, `vlm_board_url`, `vlm_timeout_s`, `vlm_laptop_*` | **Đã có**: loader chỉ nhận URL `http://host:port`; tự khởi động chỉ với URL loopback |
 
 ### Kết quả giai đoạn A trên PC (chưa phải board)
 
@@ -397,6 +398,10 @@ hợp cần làm mục 1–3 ở trên, và chốt cách xử lý mục 4.
 - **Web UI có hai nơi chạy VLM** (người dùng yêu cầu): laptop (`http://127.0.0.1:8090`, service + llama-server chạy
   ngay trên PC) và Arduino UNO Q (`http://127.0.0.1:8091`, cổng forward tới :8090 của board). Cùng service
   `edge/server.py`, cùng API, chỉ khác URL. Kết quả hiện trong popup, chưa điều khiển robot.
+- **Chế độ laptop tự khởi động** (người dùng yêu cầu, không muốn mở nhiều terminal): khi service chưa trả lời,
+  web UI chạy llama-server (qua `run_server.sh`) và `python -m edge.server` thành tiến trình con, rồi tắt chúng khi web
+  UI dừng. Service đã chạy sẵn thì dùng luôn, không tắt. Model của laptop mặc định là LFM2.5-VL-450M (đúng 60/60 trên
+  PC); model cho board vẫn chờ số đo trên board.
 - **Vai trò VLM theo hai giai đoạn:**
   - **A (hiện tại):** VLM chỉ là đối tượng để đo: nó làm đúng việc luật đang làm (3 khối khác màu, câu gắp-thả một
     bước tiếng Anh theo mẫu). Đo độ chính xác so với parser + luật làm baseline, cùng latency và RAM trên board.

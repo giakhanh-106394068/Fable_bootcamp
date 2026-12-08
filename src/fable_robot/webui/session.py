@@ -12,6 +12,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import mujoco
 import numpy as np
@@ -22,7 +23,7 @@ from fable_robot.planning.trajectory import timed_segment
 from fable_robot.policies import create_policy
 from fable_robot.policies.expert import PlanningError
 from fable_robot.policies.pick_place_expert import GRIPPER_RAMP_STEPS
-from fable_robot.runtime import edge_client
+from fable_robot.runtime import edge_client, edge_local
 from fable_robot.runtime.inference import run_episode
 from fable_robot.runtime.runner import make_loop, make_safety
 from fable_robot.simulation.environment import Environment
@@ -43,8 +44,8 @@ VIEW_ACTIONS = {"rotate": mujoco.mjtMouse.mjMOUSE_ROTATE_V, "pan": mujoco.mjtMou
 TASK_TARGET_RGBA = (1.0, 1.0, 1.0, 0.9)  # trắng: khác màu trục và đường plan trong khung nhìn
 # nơi chạy VLM -> (tên hiển thị, trường URL của service edge trong WebUIProfile)
 VLM_BACKENDS = {"laptop": ("laptop", "vlm_laptop_url"), "uno_q": ("Arduino UNO Q", "vlm_board_url")}
-VLM_PUBLIC = ("id", "state", "backend", "label", "url", "instruction", "steps", "rule_steps", "objects", "warnings",
-              "timings_ms", "model", "error", "round_trip_s")
+VLM_PUBLIC = ("id", "state", "phase", "backend", "label", "url", "instruction", "steps", "rule_steps", "objects",
+              "warnings", "timings_ms", "model", "error", "round_trip_s", "startup_s")
 
 
 class CommandError(ValueError):
@@ -164,11 +165,12 @@ class SimSession:
         self.episode_id = 0          # tăng mỗi lần reset/dựng lại: kết quả VLM về muộn biết cảnh đã đổi
         self.vlm: dict | None = None  # request VLM gần nhất và kết quả của nó (thread sở hữu)
         self.vlm_count = 0
+        self.laptop_edge = edge_local.local_edge(self.web, run_dir)  # tiến trình VLM do web UI chạy trên laptop
         self.rtf, self.rtf_wall, self.rtf_sim, self.next_t = 0.0, 0.0, 0.0, 0.0
         # chia sẻ giữa các thread: chỉ đọc/ghi dưới self.lock, hoặc là hàng đợi/Event an toàn luồng
         self.lock = threading.Lock()
         self.commands: queue.Queue[Command] = queue.Queue()
-        self.vlm_results: queue.Queue[tuple] = queue.Queue()  # worker HTTP -> thread sở hữu
+        self.vlm_results: queue.Queue[dict] = queue.Queue()  # worker HTTP -> thread sở hữu
         self.stop_requested = threading.Event()
         self.quit = threading.Event()
         self.view_events: deque[tuple[str, float, float]] = deque()
@@ -292,6 +294,7 @@ class SimSession:
             cmd = self.commands.get_nowait()
             if cmd.future.set_running_or_notify_cancel():
                 cmd.future.set_exception(CommandError("the session is closing"))
+        edge_local.stop(self.laptop_edge)
         self._close_env()
 
     def _close_env(self) -> None:
@@ -802,42 +805,57 @@ class SimSession:
             parts = edge_client.frame_parts(self.env, text, f"webui-{self.vlm_count}")
         except ValueError as e:
             raise CommandError(str(e)) from None
-        self.vlm = {"id": self.vlm_count, "state": "running", "backend": backend, "label": label, "url": url,
-                    "instruction": text, "started": time.perf_counter(), "episode": self.episode_id,
+        self.vlm = {"id": self.vlm_count, "state": "running", "phase": "request", "backend": backend, "label": label,
+                    "url": url, "instruction": text, "started": time.perf_counter(), "episode": self.episode_id,
                     "q": self.env.robot.read_state().q.copy(), "blocks": self._object_positions()}
         # request vài giây: worker riêng gửi đi, không chạm Environment; thread này tiếp tục mô phỏng
-        threading.Thread(target=self._vlm_worker, args=(self.vlm_count, url, parts, self.web.vlm_timeout_s),
+        threading.Thread(target=self._vlm_worker, args=(self.vlm_count, backend, url, parts),
                          name=f"vlm-{self.vlm_count}", daemon=True).start()
         self._note(f"VLM on {label} ({url}): {text}")
         return {"id": self.vlm_count, "backend": backend, "url": url}
 
-    def _vlm_worker(self, vlm_id: int, url: str, parts: dict, timeout_s: float) -> None:
-        """HTTP request of one VLM call (worker thread): the result goes back through ``vlm_results`` only."""
-        t0 = time.perf_counter()
+    def _vlm_worker(self, vlm_id: int, backend: str, url: str, parts: dict) -> None:
+        """One VLM call (worker thread): start the laptop service if needed, then the HTTP request. Progress and the
+        result go back through ``vlm_results`` only."""
+        startup_s, t0 = 0.0, time.perf_counter()
         try:
-            reply = edge_client.read_reply(edge_client.post(url, "/v1/plan", parts, timeout_s), need_plan=True)
-            self.vlm_results.put((vlm_id, reply, None, time.perf_counter() - t0))
+            if backend == "laptop" and self.web.vlm_laptop_autostart:
+                startup_s = edge_local.ensure_running(
+                    self.laptop_edge, lambda: self.vlm_results.put({"id": vlm_id, "phase": "starting"}))
+                if startup_s:
+                    self.vlm_results.put({"id": vlm_id, "phase": "request"})
+            t0 = time.perf_counter()
+            reply = edge_client.read_reply(edge_client.post(url, "/v1/plan", parts, self.web.vlm_timeout_s),
+                                           need_plan=True)
+            result = {"reply": reply, "error": None}
         except edge_client.EdgeClientError as e:
-            self.vlm_results.put((vlm_id, None, str(e), time.perf_counter() - t0))
+            result = {"reply": None, "error": str(e)}
         except Exception as e:  # lỗi lập trình: ghi traceback, vẫn trả lỗi để request không treo ở "running"
             log.exception("VLM request %d failed", vlm_id)
-            self.vlm_results.put((vlm_id, None, f"internal error {type(e).__name__}: {e}", time.perf_counter() - t0))
+            result = {"reply": None, "error": f"internal error {type(e).__name__}: {e}"}
+        self.vlm_results.put({"id": vlm_id, **result, "round_trip_s": time.perf_counter() - t0,
+                              "startup_s": startup_s})
 
     def _collect_vlm(self) -> None:
-        """Answers of finished VLM requests, checked against the scene (owner thread)."""
+        """Progress and answers of VLM requests, answers checked against the scene (owner thread)."""
         while not self.vlm_results.empty():
-            vlm_id, reply, error, round_trip = self.vlm_results.get_nowait()
+            item = self.vlm_results.get_nowait()
             v = self.vlm
-            if v is None or v["id"] != vlm_id:
+            if v is None or v["id"] != item["id"]:
                 continue
-            v["round_trip_s"] = round_trip
-            if error is not None:
-                v.update(state="error", error=error)
-                self._note(f"VLM on {v['label']}: {error}", "error")
+            if "phase" in item:
+                v["phase"] = item["phase"]
+                if item["phase"] == "starting":
+                    self._note(f"starting the VLM on {v['label']} (llama-server + edge service)")
                 continue
-            v.update(state="done", **self._vlm_review(reply, v))
+            v.update(phase=None, round_trip_s=item["round_trip_s"], startup_s=item["startup_s"])
+            if item["error"] is not None:
+                v.update(state="error", error=item["error"])
+                self._note(f"VLM on {v['label']}: {item['error']}", "error")
+                continue
+            v.update(state="done", **self._vlm_review(item["reply"], v))
             steps = ", ".join(f"{s['color']} -> {s['zone']}" for s in v["steps"])
-            self._note(f"VLM on {v['label']} ({round_trip:.1f} s): {steps}")
+            self._note(f"VLM on {v['label']} ({item['round_trip_s']:.1f} s): {steps}")
             for w in v["warnings"]:
                 self._note(f"VLM plan: {w}", "warn")
 
@@ -888,6 +906,23 @@ class SimSession:
         return {"steps": reply["steps"], "rule_steps": rule_steps, "objects": objects, "warnings": warnings,
                 "timings_ms": reply["timings_ms"], "model": reply["model"]}
 
+    def _vlm_backends(self) -> list[dict]:
+        """Where the VLM runs, for the page: address, whether the web UI starts it, and the commands that start it
+        by hand (shown when it cannot be reached)."""
+        w = self.web
+        board_port = urlsplit(w.vlm_board_url).port or 80
+        board = [{"key": "board_llama", "command": "cd ~/edge_vlm && bash edge/setup/run_server.sh"},
+                 {"key": "board_edge", "command": "cd ~/edge_vlm && python3 -m edge.server"},
+                 {"key": "forward_adb", "command": f"adb forward tcp:{board_port} tcp:8090"},
+                 {"key": "forward_ssh", "command": f"ssh -N -L {board_port}:127.0.0.1:8090 arduino@<ip>"},
+                 {"key": "check", "command": f"curl {w.vlm_board_url.rstrip('/')}/health"}]
+        laptop = edge_local.manual_commands(self.laptop_edge) if w.vlm_laptop_autostart else [
+            {"key": "check", "command": f"curl {w.vlm_laptop_url.rstrip('/')}/health"}]
+        return [{"key": "laptop", "label": VLM_BACKENDS["laptop"][0], "url": w.vlm_laptop_url,
+                 "autostart": w.vlm_laptop_autostart, "commands": laptop},
+                {"key": "uno_q", "label": VLM_BACKENDS["uno_q"][0], "url": w.vlm_board_url, "autostart": False,
+                 "commands": board}]
+
     def _vlm_public(self) -> dict | None:
         v = self.vlm
         if v is None:
@@ -905,8 +940,7 @@ class SimSession:
     def _update_info(self) -> None:
         cfg, env = self.cfg, self.env
         info = {"selection": dict(self.selection), "options": self._options(),
-                "vlm": {"backends": [{"key": k, "label": label, "url": getattr(cfg.webui, field)}
-                                     for k, (label, field) in VLM_BACKENDS.items()]}}
+                "vlm": {"backends": self._vlm_backends()}}
         if env is not None:
             s, task = self.safety, env.task
             zones = list(cfg.scene.place_zones)

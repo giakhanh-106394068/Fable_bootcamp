@@ -387,6 +387,13 @@ class WebUIProfile:
     vlm_laptop_url: str = "http://127.0.0.1:8090"
     vlm_board_url: str = "http://127.0.0.1:8091"
     vlm_timeout_s: float = 180.0     # một request /v1/plan, gồm cả truyền ảnh
+    # chế độ laptop: web UI tự chạy llama-server + service edge khi cần và tắt chúng khi web UI dừng
+    vlm_laptop_autostart: bool = True
+    vlm_laptop_root: str = "~/edge_vlm_pc"                      # llama.cpp/build/bin/llama-server và models/
+    vlm_laptop_model: str = "LFM2.5-VL-450M-Q8_0.gguf"          # tên file trong <root>/models
+    vlm_laptop_mmproj: str = "mmproj-LFM2.5-VL-450m-Q8_0.gguf"
+    vlm_laptop_llama_port: int = 8080
+    vlm_startup_timeout_s: float = 120.0                        # đến khi service edge báo sẵn sàng
 
 
 @dataclass
@@ -896,6 +903,17 @@ def validate(cfg: RunConfig) -> None:
         _require(url.scheme == "http" and bool(url.hostname) and url.path in ("", "/") and not url.query,
                  f"webui.{key} must be a plain http://host:port URL of the edge service, got {getattr(w, key)!r}")
     _require(w.vlm_timeout_s > 0, "webui.vlm_timeout_s must be > 0")
+    if w.vlm_laptop_autostart:
+        url = urlsplit(w.vlm_laptop_url)
+        # tiến trình con chỉ nghe loopback: URL phải trỏ đúng cổng của chính máy này
+        _require(url.hostname in ("127.0.0.1", "localhost") and url.port is not None,
+                 f"webui.vlm_laptop_autostart needs vlm_laptop_url on 127.0.0.1 with a port, got {w.vlm_laptop_url!r}")
+        _require(0 < w.vlm_laptop_llama_port < 65536 and w.vlm_laptop_llama_port != url.port,
+                 "webui.vlm_laptop_llama_port must be a free TCP port other than the edge service's")
+        _require(all(w.vlm_laptop_root.strip() and Path(name).name == name and name
+                     for name in (w.vlm_laptop_model, w.vlm_laptop_mmproj)),
+                 "webui: vlm_laptop_root must be set and vlm_laptop_model/mmproj must be file names in <root>/models")
+        _require(w.vlm_startup_timeout_s > 0, "webui.vlm_startup_timeout_s must be > 0")
 
 
 def dump_config(cfg: RunConfig) -> str:

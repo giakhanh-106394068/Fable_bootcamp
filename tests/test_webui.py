@@ -2,10 +2,12 @@
 WebSocket server serves the page, commands and frames."""
 import json
 import socket
+import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -498,3 +500,92 @@ def test_vlm_urls_must_be_plain_http_service_urls(tmp_path):
         source = session_source(tmp_path, webui={"vlm_board_url": bad})
         with pytest.raises(ConfigError, match="vlm_board_url"):
             load_config("config.yaml", source)
+    # tự khởi động chỉ cho service trên chính máy này, với cổng riêng cho llama-server và tên file model
+    for bad in ({"vlm_laptop_url": "http://192.168.1.5:8090"}, {"vlm_laptop_url": "http://127.0.0.1"},
+                {"vlm_laptop_llama_port": 8090}, {"vlm_laptop_model": "models/vlm.gguf"}):
+        with pytest.raises(ConfigError, match="vlm_laptop"):
+            load_config("config.yaml", session_source(tmp_path, webui=bad))
+    cfg = load_config("config.yaml", session_source(tmp_path, webui={"vlm_laptop_url": "http://192.168.1.5:8090",
+                                                                     "vlm_laptop_autostart": False}))
+    assert cfg.webui.vlm_laptop_url == "http://192.168.1.5:8090"
+
+
+FAKE_LLAMA_SERVER = """#!{python}
+# llama-server giả: stub API của tests/llama_stub.py trên cổng --port; ghi lại tham số dòng lệnh
+import json, sys
+sys.path[:0] = {paths!r}
+from http.server import ThreadingHTTPServer
+from llama_stub import StubLlamaServer, perfect
+open({argv!r}, "w").write(json.dumps(sys.argv))
+server = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), StubLlamaServer)
+server.health, server.answer, server.requests = (200, {{"status": "ok"}}), perfect, []
+server.serve_forever()
+"""
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def fake_edge_root(tmp_path) -> Path:
+    """EDGE_ROOT laid out like ~/edge_vlm_pc, with a stub in place of llama-server and empty model files."""
+    root = tmp_path / "edge_vlm_pc"
+    binary = root / "llama.cpp" / "build" / "bin" / "llama-server"
+    binary.parent.mkdir(parents=True)
+    (root / "models").mkdir()
+    for name in ("vlm.gguf", "mmproj.gguf"):
+        (root / "models" / name).write_bytes(b"")
+    tests = Path(__file__).resolve().parent
+    binary.write_text(FAKE_LLAMA_SERVER.format(python=sys.executable, paths=[str(tests), str(tests.parent / "src")],
+                                               argv=str(root / "argv.json")))
+    binary.chmod(0o755)
+    return root
+
+
+def test_laptop_vlm_starts_its_services_and_stops_them_with_the_web_ui(make_session, tmp_path):
+    root, edge_port, llama_port = fake_edge_root(tmp_path), free_port(), free_port()
+    s = make_session(task="pick_place", planner="bidirectional_rrt",
+                     webui={"vlm_laptop_url": f"http://127.0.0.1:{edge_port}", "vlm_laptop_root": str(root),
+                            "vlm_laptop_model": "vlm.gguf", "vlm_laptop_mmproj": "mmproj.gguf",
+                            "vlm_laptop_llama_port": llama_port, "vlm_startup_timeout_s": 60})
+    laptop = s.info["vlm"]["backends"][0]
+    assert laptop["autostart"] and {c["key"] for c in laptop["commands"]} == {"llama", "edge", "check"}
+    assert f"PORT={llama_port}" in laptop["commands"][0]["command"]
+    color, zone = s.env.task.object_colors[0], s.cfg.scene.place_zones[-1]
+    sentence = f"Pick up the {color} block and place it in the {zone} zone"
+
+    run(s, "vlm_plan", {"backend": "laptop", "instruction": sentence})
+    phases, deadline = set(), time.monotonic() + 60
+    while s.vlm["state"] == "running" and time.monotonic() < deadline:
+        phases.add(s.vlm["phase"])
+        s.tick()
+        time.sleep(0.02)
+    v = s._telemetry()["vlm"]
+    assert v["state"] == "done", v
+    assert "starting" in phases and v["startup_s"] > 0 and v["steps"] == [{"color": color, "zone": zone}]
+    argv = json.loads((root / "argv.json").read_text())  # model đúng theo config, chỉ nghe loopback
+    assert argv[argv.index("-m") + 1] == str(root / "models" / "vlm.gguf")
+    assert argv[argv.index("--mmproj") + 1] == str(root / "models" / "mmproj.gguf")
+    assert argv[argv.index("--host") + 1] == "127.0.0.1"
+    procs = dict(s.laptop_edge.procs)
+    assert set(procs) == {"llama-server", "edge-server"} and all(p.poll() is None for p in procs.values())
+
+    run(s, "vlm_plan", {"backend": "laptop", "instruction": sentence})  # lần sau dùng lại service đang chạy
+    v = finish_vlm(s)
+    assert v["state"] == "done" and v["startup_s"] == 0.0 and s.laptop_edge.procs == procs
+
+    s.shutdown()  # web UI dừng: hai tiến trình con dừng theo
+    assert all(p.poll() is not None for p in procs.values())
+    with pytest.raises(urllib.error.URLError):
+        urllib.request.urlopen(f"http://127.0.0.1:{edge_port}/health", timeout=2)
+
+
+def test_laptop_vlm_names_what_is_missing(make_session, tmp_path):
+    s = make_session(webui={"vlm_laptop_url": f"http://127.0.0.1:{free_port()}", "vlm_laptop_llama_port": free_port(),
+                            "vlm_laptop_root": str(tmp_path / "no_llama")})
+    run(s, "vlm_plan", {"backend": "laptop", "instruction": "Pick up the red block and place it in the green zone"})
+    v = finish_vlm(s)
+    assert v["state"] == "error" and "llama-server not found" in v["error"] and "build_llama_cpp.sh" in v["error"]
+    assert not s.laptop_edge.procs and s.state == "ready"
