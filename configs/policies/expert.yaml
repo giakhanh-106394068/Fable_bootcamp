@@ -1,0 +1,5 @@
+# Expert viết sẵn có đặc quyền (lập kế hoạch từ đích thật); nguồn demo và baseline.
+name: expert
+type: expert
+chunk_size: 50
+execution_horizon: 10

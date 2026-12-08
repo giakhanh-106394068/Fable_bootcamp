@@ -1,0 +1,19 @@
+# systemd unit: llama-server tự khởi động khi board bật.
+# Giả định user Linux là `arduino` và bố trí ~/edge_vlm như edge/README.md; sửa User/đường dẫn nếu khác.
+[Unit]
+Description=Edge VLM inference server (llama-server)
+After=network.target
+
+[Service]
+Type=simple
+User=arduino
+Environment=EDGE_ROOT=/home/arduino/edge_vlm
+Environment=MLOCK=1
+# cho phép --mlock khoá toàn bộ model trong RAM
+LimitMEMLOCK=infinity
+ExecStart=/bin/bash /home/arduino/edge_vlm/edge/setup/run_server.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fable-robot"
+version = "0.1.0"
+description = "UR3e simulation base: MuJoCo model, FK/IK, joint and Cartesian motion planning, safety validator, web UI."
+requires-python = ">=3.11"
+dependencies = [
+  "mujoco>=3.3,<4",
+  "numpy>=1.26,<3",
+  "PyYAML>=6.0,<7",
+  "Pillow>=10,<14",
+]
+
+[project.optional-dependencies]
+# Web UI cục bộ (mode webui); uvicorn tự chọn WebSocket sans-I/O của gói websockets
+webui = ["fastapi==0.162.7", "uvicorn==0.54.0", "websockets>=13"]
+dev = ["pytest>=8,<10", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"fable_robot.webui" = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+# ROS 2 (sourced in the shell) registers pytest plugins that break outside a ROS workspace
+addopts = "-p no:launch_testing -p no:launch_ros -p no:ament_copyright -p no:ament_flake8 -p no:ament_lint -p no:ament_pep257 -p no:ament_xmllint"
+markers = ["slow: end-to-end simulation runs (deselect with -m 'not slow')"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

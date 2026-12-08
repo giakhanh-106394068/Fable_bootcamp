@@ -1,0 +1,8 @@
+# Ứng viên IK -> đường khớp thẳng -> điểm nâng; kiểm tra va chạm và khoảng cách; thời gian min-jerk.
+name: expert
+speed_scale: 0.3
+min_segment_duration_s: 0.6
+via_height_m: 0.12
+min_clearance_m: 0.01
+clearance_stride: 5
+hold_steps: 10

@@ -1,0 +1,30 @@
+# Bàn RGB (rgb_sorting_table) thêm tường ngăn giữa vùng sinh khối và các ô thả: đoạn chuyển phôi phải vượt qua tường.
+# Vị trí tường tính từ vùng làm việc của robot; vùng sinh lùi lại để tâm khối cách mặt tường clearance_m.
+name: rgb_sorting_wall
+physics:
+  timestep_s: 0.002
+  integrator: implicitfast
+  cone: elliptic
+  impratio: 10
+object_size_m: [0.035, 0.040, 0.035]
+object_mass_kg: 0.05
+colors: [red, green, blue]
+num_distractors: 2
+random_yaw: true
+spawn_margin_m: 0.0
+min_object_spacing_m: 0.10
+check_reachability: true
+table:
+  size_m: [1.10, 1.20]
+  center_m: [-0.30, 0.0]
+  height_m: 0.75
+  thickness_m: 0.04
+  leg_size_m: 0.05
+  rgba: [0.55, 0.42, 0.30, 1.0]
+place_zones: [red, green, blue]
+place_zone_size_m: [0.05, 0.05]
+divider:
+  height_m: 0.10              # cao hơn khối đang kẹp khi nâng lên điểm tiền-gắp: đường thẳng sang ô thả bị chắn
+  thickness_m: 0.01
+  clearance_m: 0.085          # mặt tường tới tâm khối / tâm ô thả: ngón 2F-85 mở rộng ±74 mm quanh TCP
+  overhang_m: 0.05

@@ -1,0 +1,11 @@
+# FK/Jacobian của MuJoCo + IK bình phương tối thiểu có giảm chấn nhiều seed, trong giới hạn khớp.
+name: numerical
+backend: mujoco                      # FK/Jacobian từ model MuJoCo của lần chạy
+damping: 0.001                       # giảm chấn tối đa; gần nghiệm giảm theo bình phương sai số
+max_iterations: 300
+position_tolerance_m: 1.0e-10        # mặc định của UR get_inverse_kin (maxPositionError)
+orientation_tolerance_rad: 0.01
+random_seeds: 8
+seed_std_rad: 0.5
+max_step_rad: 0.3
+duplicate_tolerance_rad: 0.01

@@ -1,0 +1,12 @@
+# Kiểm tra action độc lập; action không an toàn hoặc quá hạn bị từ chối, không bị cắt.
+collision_check: true
+joint_limit_check: true
+velocity_limit_check: true
+acceleration_limit_check: true
+min_tcp_height_check: true
+tracking_check: true
+min_tcp_height_m: 0.03
+max_tracking_error_rad: 0.25
+interpolation_step_rad: 0.05
+stale_tolerance_s: 0.000001
+max_consecutive_rejections: 3  # rồi episode kết thúc với "safety_stop"

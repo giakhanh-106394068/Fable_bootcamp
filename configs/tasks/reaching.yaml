@@ -1,0 +1,9 @@
+# T1: đưa TCP tới tư thế tiền-gắp `pregrasp_offset_m` phía trên tâm khối đích, trục tiếp cận hướng xuống.
+name: reaching
+instruction: "Move above the {color} block"
+pregrasp_offset_m: 0.10
+position_tolerance_m: 0.015
+orientation_tolerance_deg: 10.0
+settle_velocity_rad_s: 0.05
+success_hold_steps: 5
+max_episode_steps: 150        # 6 s ở 25 Hz

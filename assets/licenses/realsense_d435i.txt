@@ -1,0 +1,12 @@
+Intel RealSense D435i camera housing model
+
+Source: google-deepmind/mujoco_menagerie, folder realsense_d435i, commit eea4c7431b63da8278b0ff31638e0b0e941cec0e
+Files in assets/cameras/realsense_d435i/ (d435i.xml, assets/*.obj, LICENSE, README.md, CHANGELOG.md) are
+copied unmodified. LICENSE: Apache-2.0. Menagerie derived it from the realsense-ros d435 mesh.
+
+The model is a visual/collision housing only (72 g, one capsule collision geom); the sensor itself is
+emulated by MuJoCo cameras (configs/cameras/front_rgb_wrist_d435i.yaml). The camera bracket (plate +
+arm) is generated geometry written for this repository, not part of the Menagerie model. Measured from the OBJ files:
+the housing looks along its +z, front face at z = 0, colour lens at (0.0325, 0, 0), IR lenses at
+x = -0.0325 and 0.0175 (50 mm baseline), casing 90 x 25 x 25 mm. The meshes are large (44 MB,
+~500k vertices; ~0.8 s extra per model build).

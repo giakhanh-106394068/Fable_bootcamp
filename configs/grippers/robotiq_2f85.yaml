@@ -1,0 +1,18 @@
+# Robotiq 2F-85: model MuJoCo Menagerie, giữ nguyên (assets/licenses/robotiq_2f85.txt).
+# Một actuator gân điều khiển cả hai cơ cấu 4 thanh. Lệnh chuẩn hoá: 0 = mở, 1 = đóng.
+name: robotiq_2f85
+model_path: assets/grippers/robotiq_2f85/2f85.xml
+prefix: "2f85_"               # tên Menagerie (base, black, ...) trùng tên của tay; các tên dưới đã gồm tiền tố
+root_body: 2f85_base_mount
+actuators: [2f85_fingers_actuator]
+joints: [2f85_right_driver_joint, 2f85_left_driver_joint]
+open_ctrl: 0.0                # đầu vào actuator 0..255, như thanh ghi vị trí gripper thật
+closed_ctrl: 255.0
+open_position: 0.0            # góc khớp driver, rad (Menagerie: ctrl 255 -> 0,8 rad)
+closed_position: 0.8
+pad_geoms: [[2f85_left_pad1, 2f85_left_pad2], [2f85_right_pad1, 2f85_right_pad2]]
+tcp_pos: [0.0, 0.0, 0.1488]   # site `pinch` của Menagerie (giữa hai má), hệ base_mount
+mount_pos: [0.0, 0.0, 0.0]    # mặt dưới base_mount nằm trên flange (body của nó cao hơn 7 mm)
+mount_quat: [1.0, 0.0, 0.0, 0.0]  # ngón đóng theo x TCP, như generic_parallel
+sources:
+  model: "google-deepmind/mujoco_menagerie robotiq_2f85 @eea4c74 (BSD-2-Clause)"

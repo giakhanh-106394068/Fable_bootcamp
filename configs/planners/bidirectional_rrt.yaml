@@ -1,0 +1,9 @@
+name: bidirectional_rrt
+algorithm: bidirectional_rrt
+speed_scale: 0.65
+cartesian:
+  inflation_m: 0.025
+  rrt_step_m: 0.05
+  rrt_connect_m: 0.20
+  goal_bias: 0.2
+  local_bias: 0.2

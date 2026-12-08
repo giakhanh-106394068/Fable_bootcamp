@@ -1,0 +1,4 @@
+# Tham chiếu vị trí khớp tuyệt đối, actuator vị trí của MuJoCo bám theo.
+name: joint_position
+action_space: joint_position_absolute
+frequency_hz: 25              # tần số action; số bước vật lý = 1 / (tần số * timestep)

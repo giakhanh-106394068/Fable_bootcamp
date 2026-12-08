@@ -1,0 +1,12 @@
+Robotiq 2F-85 gripper model
+
+Source: google-deepmind/mujoco_menagerie, folder robotiq_2f85, commit eea4c7431b63da8278b0ff31638e0b0e941cec0e
+Files in assets/grippers/robotiq_2f85/ (2f85.xml, assets/*.stl, LICENSE, README.md, CHANGELOG.md) are
+copied unmodified. LICENSE: BSD-2-Clause (Copyright (c) 2013, ROS-Industrial); Menagerie derived the
+MJCF from the ros-industrial/robotiq URDF.
+
+Applied at attach time in src/robot_vla/simulation/scene.py (the file itself is not edited):
+  - name prefix "2f85_" (Menagerie names such as "base" and "black" clash with the arm's)
+  - gravcomp on all gripper bodies (payload compensated like a configured payload on the controller)
+  - scene physics impratio = 10, as Menagerie recommends for this model (configs/scenes/tabletop.yaml)
+TCP = the model's `pinch` site: 0.1488 m from base_mount, 0.1558 m from the flange face.

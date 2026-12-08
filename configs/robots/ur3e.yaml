@@ -1,0 +1,56 @@
+# Universal Robots UR3e (model mô phỏng). Đơn vị m, rad, s. Hệ base = hệ thế giới.
+name: ur3e
+dof: 6
+model_path: assets/robots/ur3e/robot.xml   # sinh từ description/ur3e.urdf (scripts/urdf_to_mjcf.py)
+base_body: base_link
+flange_body: flange
+default_gripper: robotiq_2f85
+default_camera: front_rgb_wrist_d435i
+sources:
+  model: "Universal_Robots_ROS2_Description @0eb1a861 URDF + meshes (BSD-3); see assets/licenses/ur3e.txt"
+  velocity_limits: "same URDF (config/ur3e/joint_limits.yaml)"
+  force_limit: "same URDF joint effort limits"
+  acceleration_limits: "planning setting, not a manufacturer value"
+  gains: "kp is a simulation setting, not a UR controller value"
+  workspace: "chosen inside the reach; verified by IK when the scene is built"
+  dh: "Universal Robots published DH parameters (UR3e); the generated model matches them within 1e-6 m (tests/test_model.py)"
+
+# DH chuẩn (m, rad), q = góc DH; IK giải tích tính 8 nghiệm theo bảng này rồi tinh chỉnh trên model
+dh:
+  d: [0.15185, 0.0, 0.0, 0.13105, 0.08535, 0.0921]
+  a: [0.0, -0.24355, -0.2132, 0.0, 0.0, 0.0]
+  alpha: [1.5707963267948966, 0.0, 0.0, 1.5707963267948966, -1.5707963267948966, 0.0]
+
+joint_names: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint]
+actuator_names: [J1, J2, J3, J4, J5, J6]   # actuator mô phỏng, mỗi khớp một cái theo thứ tự joint_names
+# Tư thế quan sát: J2+J3+J4 = -2,14 rad nên tool nghiêng 32,6° so với phương đứng, camera eih nhìn xuống vùng làm
+# việc phía trước; các lần gắp vẫn tiến từ trên xuống. Tâm cổ tay cách điểm kỳ dị vai 58 mm trong mặt phẳng tay
+# (home cũ [0, -2.26, 1.13, -1.01, -1.5708, 0] của v001/v002 chỉ cách 8 mm: đoạn Cartesian đầu tiên có thể mất IK).
+home_position: [0.0, -2.149, 1.171, -1.162, -1.5708, 0.0]
+
+gains:
+  kp: [600, 600, 600, 300, 300, 300]
+  force_limit: [54, 54, 28, 9, 9, 9]   # N m, effort trong URDF
+  damping_ratio: 0.0          # giảm chấn lấy từ damping của khớp MJCF
+
+# Giới hạn khớp mềm (độ), [min, max] theo thứ tự joint_names; phải nằm trong tầm MJCF (URDF: vai/cổ tay ±360,
+# khuỷu ±180; wrist_3 quay liên tục trên robot thật). IK, planner và safety dùng giá trị này; hiện bằng tầm MJCF.
+joint_limits_deg:
+  - [-360, 360]   # shoulder_pan
+  - [-360, 360]   # shoulder_lift
+  - [-180, 180]   # elbow
+  - [-360, 360]   # wrist_1
+  - [-360, 360]   # wrist_2
+  - [-360, 360]   # wrist_3
+
+limits:
+  velocity_rad_s: [3.1416, 3.1416, 3.1416, 6.2832, 6.2832, 6.2832]
+  acceleration_rad_s2: [3.0, 3.0, 4.0, 5.0, 5.0, 5.0]
+  joint_limit_margin_rad: 0.05
+
+workspace:                    # robot quay mặt về phía -x
+  x: [-0.46, -0.34]             # vùng sinh khối (gắp): 120 x 300 mm, camera eih thấy từ home
+  y: [-0.20, 0.10]
+  surface_height_m: 0.0
+  place_x: [-0.46, -0.34]       # dải ô thả cạnh đó (+y): vùng sinh + ô thả rộng 120 x 480 mm
+  place_y: [0.12, 0.28]         # mọi điểm với tới được từ trên xuống (bản đồ IK từ seed home)

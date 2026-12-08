@@ -1,0 +1,22 @@
+# Dependency Python của Fable Robot trên PC: mô phỏng, web UI, service VLM chạy trên laptop, test.
+# Cài: pip install -r requirements.txt   (Python >= 3.11)
+#
+# Board Arduino UNO Q chỉ cần numpy và Pillow, cài bằng apt:
+#   sudo apt install -y python3-numpy python3-pil
+# llama.cpp (llama-server) và model VLM (SmolVLM-500M-Instruct, LFM2.5-VL-450M, file GGUF) không phải gói Python,
+# không cài bằng pip.
+
+# lõi
+mujoco>=3.3,<4
+numpy>=1.26,<3
+PyYAML>=6.0,<7
+Pillow>=10,<14
+
+# web UI (mode webui)
+fastapi==0.162.7
+uvicorn==0.54.0
+websockets>=13
+
+# phát triển
+pytest>=8,<10
+ruff>=0.6

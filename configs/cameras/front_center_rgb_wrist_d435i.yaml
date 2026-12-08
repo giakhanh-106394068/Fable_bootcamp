@@ -1,0 +1,47 @@
+# Như front_rgb_wrist_d435i (cùng eih D435i trên tool), nhưng camera e2h đặt đối diện robot qua bàn, trên trục giữa
+# của robot, nhìn thẳng về đế robot: vật, khay và đế robot cùng trong ảnh, trái/phải ảnh theo trục y của robot.
+# Datasheet (intel.com): FOV màu 69,4 x 42,5°, FOV depth 87 x 58°, Min-Z ~0,28 m (1280x720) / ~0,105 m (424x240).
+# Ảnh 320x240 dùng FOV dọc của datasheet; depth dùng Min-Z độ phân giải thấp, căn theo ảnh màu (như rs2::align).
+# Nhiễu 1 % là giả định mô hình hoá (datasheet: sai số RMS <= 2 % ở 2 m).
+name: front_center_rgb_wrist_d435i
+width: 320
+height: 240
+fps: 25                       # phải bằng tần số controller
+cameras:
+  e2h:                    # chân máy bên kia bàn, đối diện robot: UR3e/kitting_table ở (-0,98; -0,05; 0,87) m, cách 1,0 m
+    mount: world
+    fovy_deg: 55
+    azimuth_deg: 180          # nhìn theo +x của đế robot (camera ở phía -x, sau vùng sinh vật)
+    elevation_deg: 42
+    distance_scale: 1.9       # đủ xa để thấy cả cánh tay ở home; vật 35 mm còn khoảng 8 px ở 320x240
+    target_height_m: 0.2
+  eih:                    # RGB-D gắn trên tool
+    mount: tool
+    model: realsense_d435i
+    fovy_deg: 42.5            # FOV dọc của ảnh màu
+    # frame ảnh ở tâm mặt trước vỏ (ống kính màu thật lệch 32,5 mm; đặt housing.pos = [-0.0325, 0, 0] để mô phỏng).
+    # Pose trong hệ TCP, giá trị tạm (chưa đo): cạnh đế gripper, sau TCP 110 mm, nghiêng 15° về trục TCP.
+    pos: [0.0, -0.06, -0.11]
+    quat: [0.0, 0.0, 0.9914, -0.1305]
+    housing:                  # model Menagerie: nhìn theo +z, tâm mặt trước tại gốc
+      model_path: assets/cameras/realsense_d435i/d435i.xml
+      root_body: d435i
+      pos: [0.0, 0.0, 0.0]
+      quat: [0.0, 1.0, 0.0, 0.0]
+      back_point: [0.0, 0.0, -0.0251]  # tâm mặt sau, nơi tay bracket bắt vào
+    bracket:                  # tấm nhôm giữa flange và gripper + tay nối tới camera
+      plate_thickness_m: 0.006
+      plate_radius_m: 0.0375  # bán kính base_mount của 2F-85
+      arm_width_m: 0.03
+      arm_thickness_m: 0.005
+    depth:
+      fovy_deg: 58            # FOV dọc gốc của depth (datasheet), chỉ dùng khi aligned_to_colour = false
+      aligned_to_colour: true # depth căn theo ảnh màu: cùng FOV, thông số nội tại và lưới pixel
+      min_range_m: 0.105
+      max_range_m: 10.0
+      noise_rel_std: 0.01
+      unit_m: 0.001           # đơn vị depth mặc định của RealSense
+sources:
+  d435i: "https://www.intel.com/content/www/us/en/products/sku/190004/intel-realsense-depth-camera-d435i/specifications.html ; https://intelrealsense.com/depth-camera"
+  housing: "google-deepmind/mujoco_menagerie realsense_d435i @eea4c74 (Apache-2.0)"
+  extrinsics: "placeholders, not calibrated"

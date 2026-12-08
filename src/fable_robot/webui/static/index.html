@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fable Robot</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Fable Robot</h1>
+  <span id="robot-name" class="muted"></span>
+  <span id="state" class="pill">đang khởi động</span>
+  <span id="clock" class="muted"></span>
+  <button id="stop" class="danger" title="Hủy chuyển động, robot giữ các khớp đo được (phím Esc)">DỪNG</button>
+</header>
+
+<main>
+  <div class="left">
+    <canvas id="viewer" width="640" height="480" aria-label="Khung nhìn 3D"></canvas>
+    <div class="hint">Kéo chuột trái: xoay · chuột phải hoặc Shift: dời · lăn chuột: phóng to</div>
+    <div class="row overlays">
+      <label><input type="checkbox" id="ov-plan" checked> đường plan</label>
+      <label><input type="checkbox" id="ov-search" checked> cây tìm kiếm</label>
+      <label><input type="checkbox" id="ov-s2"> vật cản nới rộng (S2)</label>
+      <label><input type="checkbox" id="ov-task" checked> đích của task</label>
+    </div>
+    <div id="cams" class="cams"></div>
+    <h3>Nhật ký</h3>
+    <ul id="log"></ul>
+  </div>
+
+  <div class="right">
+    <section>
+      <h2>Cấu hình</h2>
+      <div class="grid2">
+        <label>Cảnh <select id="cfg-scene"></select></label>
+        <label>Task <select id="cfg-task"></select></label>
+        <label>Planner <select id="cfg-planner"></select></label>
+        <label>Kinematics <select id="cfg-kinematics"></select></label>
+        <label>Camera <select id="cfg-camera"></select></label>
+        <label>Seed <input id="cfg-seed" type="number" min="0" step="1"></label>
+      </div>
+      <div class="row">
+        <button id="cfg-apply">Áp dụng cấu hình</button>
+        <button id="cfg-reset">Reset cảnh (seed)</button>
+        <button id="cfg-random">Cảnh ngẫu nhiên</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Nhiệm vụ</h2>
+      <div class="row">
+        <input id="task-text" list="task-examples" placeholder="Câu lệnh, ví dụ: Pick up the red block and place it in the blue zone">
+        <datalist id="task-examples"></datalist>
+        <button id="task-apply">Áp dụng lệnh</button>
+      </div>
+      <div id="task-info" class="kv"></div>
+      <h3>VLM: task plan từ ảnh eih + câu lệnh tiếng Anh trong ô trên</h3>
+      <div class="row">
+        <label>Chạy trên <select id="vlm-backend"></select></label>
+        <button id="vlm-run" class="primary">Chạy VLM</button>
+        <button id="vlm-show">Xem kết quả</button>
+        <span id="vlm-status" class="muted"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Lập kế hoạch</h2>
+      <div class="row">
+        <label><input type="radio" name="plan-target" value="task" checked> đích của task</label>
+        <label><input type="radio" name="plan-target" value="flange"> flange đích (mục Điều khiển)</label>
+      </div>
+      <div class="grid2" id="planner-params">
+        <label title="Tỉ lệ so với giới hạn vận tốc/gia tốc khớp">Hệ số tốc độ <input id="pp-speed_scale" type="number" step="0.05" min="0.05" max="1"></label>
+        <label title="Khoảng hở tối thiểu tới vật cản, m">Khoảng hở tối thiểu (m) <input id="pp-min_clearance_m" type="number" step="0.001" min="0"></label>
+        <label title="Độ cao điểm nâng của planner expert, m">Via height (m) <input id="pp-via_height_m" type="number" step="0.01" min="0"></label>
+        <label class="cart">Thời gian tối đa (s) <input id="pc-timeout_s" type="number" step="1" min="1"></label>
+        <label class="cart">Ô lưới A* (m) <input id="pc-resolution_m" type="number" step="0.005" min="0.005"></label>
+        <label class="cart">S2 inflation (m) <input id="pc-inflation_m" type="number" step="0.005" min="0"></label>
+        <label class="cart">Số lần thử <input id="pc-attempts" type="number" step="1" min="1"></label>
+      </div>
+      <div class="row">
+        <button id="planner-apply">Áp dụng planner</button>
+        <button id="plan" class="primary">Lập kế hoạch</button>
+        <button id="plan-exec" class="primary">Thực thi</button>
+        <button id="plan-clear">Xóa</button>
+        <button id="plan-compare">So sánh planner</button>
+      </div>
+      <div id="plan-info" class="kv"></div>
+      <table id="compare"></table>
+    </section>
+
+    <section>
+      <h2>Điều khiển</h2>
+      <table id="joints"></table>
+      <div class="row">
+        <button id="joints-take">Lấy khớp hiện tại</button>
+        <button id="joints-move">Di chuyển khớp</button>
+        <button id="home">Về home</button>
+      </div>
+      <h3>Flange J6 (hệ base, mm / độ, RPY quanh trục cố định)</h3>
+      <div class="grid3" id="flange">
+        <label>X <input id="fl-x" type="number" step="1"></label>
+        <label>Y <input id="fl-y" type="number" step="1"></label>
+        <label>Z <input id="fl-z" type="number" step="1"></label>
+        <label>Roll <input id="fl-r" type="number" step="1"></label>
+        <label>Pitch <input id="fl-p" type="number" step="1"></label>
+        <label>Yaw <input id="fl-w" type="number" step="1"></label>
+      </div>
+      <div class="row">
+        <button id="flange-take">Lấy pose hiện tại</button>
+        <button id="flange-move">Đi tới flange (planner)</button>
+      </div>
+      <h3>Gripper</h3>
+      <div class="row">
+        <button id="grip-open">Mở</button>
+        <button id="grip-close">Đóng</button>
+        <span id="grip-state" class="muted"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Trạng thái</h2>
+      <div id="status" class="kv"></div>
+    </section>
+  </div>
+</main>
+<div id="vlm-modal" class="modal" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="vlm-title">
+    <h2 id="vlm-title"></h2>
+    <div id="vlm-body"></div>
+    <div class="row end"><button id="vlm-close" class="primary">Đóng</button></div>
+  </div>
+</div>
+<div id="toast"></div>
+</body>
+</html>

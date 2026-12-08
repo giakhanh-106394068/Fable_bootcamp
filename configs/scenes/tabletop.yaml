@@ -1,0 +1,15 @@
+# Mặt phẳng ngang tầm đế robot, khối lập phương màu sinh trong vùng làm việc.
+name: tabletop
+physics:
+  timestep_s: 0.002
+  integrator: implicitfast
+  cone: elliptic
+  impratio: 10             # theo khuyến nghị của model Menagerie 2F-85 (chống trượt khi kẹp)
+object_size_m: [0.04, 0.04, 0.04]   # hộp [x, y, z], m
+object_mass_kg: 0.05
+colors: [red, green, blue, yellow]
+num_distractors: 0
+random_yaw: true
+spawn_margin_m: 0.0
+min_object_spacing_m: 0.10
+check_reachability: true

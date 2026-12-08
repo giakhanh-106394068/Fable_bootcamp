@@ -1,0 +1,28 @@
+# Chọn profile cho từng loại trong configs/<loại>/; mỗi lần chạy đúng một robot.
+# Ghi đè trường đặt trong `overrides:` hoặc danh sách `set` của SETTINGS (main.py); khoá lạ bị từ chối.
+robot: ur3e
+execution: simulation         # chưa có adapter phần cứng
+simulator: mujoco
+gripper: default              # gripper mặc định của robot (robotiq_2f85)
+camera: default               # camera mặc định của robot (front_rgb_wrist_d435i)
+e2h_camera: true              # false: không render camera eye-to-hand
+J6_frames:
+  measured_on: {robot: ur3e, gripper: robotiq_2f85, camera: front_rgb_wrist_d435i}
+  t_cam2J6: [0.0, -0.06, 0.0518]             # camera eih, hệ quang học (x phải, y xuống, z phía trước)
+  q_cam2J6: [0.0, 0.130503, 0.991448, 0.0]   # trục quang nghiêng 15° về phía trục tool
+  t_gripper2J6: [0.0, 0.0, 0.013]            # body gốc gripper (`root_body`): tấm 6 mm + đế 2F-85 cao 7 mm
+  q_gripper2J6: [0.0, 0.0, 0.0, 1.0]
+  t_TCP2J6: [0.0, 0.0, 0.1618]               # TCP (điểm kẹp 2F-85), +z = hướng tiếp cận
+  q_TCP2J6: [0.0, 0.0, 0.0, 1.0]
+scene: rgb_sorting_table      # rgb_sorting_table | rgb_sorting_wall (tường ngăn phôi và ô thả) | obstacles | tabletop
+kinematics: analytic          # analytic (8 nghiệm công thức đóng, tay kiểu UR) | numerical (DLS nhiều seed)
+controller: joint_position
+planner: bidirectional_rrt    # expert (không gian khớp) | cartesian_astar | bidirectional_rrt
+task: pick_place              # reaching | pick_place (pick_place cần planner A* hoặc RRT)
+policy: expert                # expert viết sẵn: lập kế hoạch từ đích thật của task
+mode: webui                   # simulation | expert | webui
+seed: 42
+episodes: 5                   # mode expert không viewer: số cảnh (seed, seed+1, ...)
+runtime:
+  headless: false
+overrides: {}                 # ví dụ: {planner: {cartesian: {timeout_s: 30}}}

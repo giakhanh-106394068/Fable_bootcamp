@@ -1,0 +1,9 @@
+name: pick_place
+instruction: "Pick up the {color} block and place it in the {zone} zone"
+pregrasp_offset_m: 0.10
+min_lift_m: 0.05            # độ nâng so với lúc reset, đo khi cả hai má kẹp chạm đúng phôi
+support_tolerance_m: 0.002  # sai số giữa đáy phôi và mặt bàn sau khi thả
+settle_linear_m_s: 0.01
+settle_angular_rad_s: 0.05
+success_hold_steps: 5
+max_episode_steps: 1250     # 50 giây ở 25 Hz; expert UR3e cần tới 681 bước (27 s) cho cả episode

@@ -1,0 +1,4 @@
+name: mujoco
+realtime: true                # chạy theo đồng hồ thật khi mở viewer
+offscreen_width: 640
+offscreen_height: 480

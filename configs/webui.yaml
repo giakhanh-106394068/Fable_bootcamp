@@ -1,0 +1,16 @@
+# Web UI cục bộ (mode webui): không có đăng nhập nên chỉ nghe trên loopback.
+host: 127.0.0.1
+port: 8765
+viewer_width: 640             # px, tối đa bằng bộ đệm offscreen của simulator
+viewer_height: 480
+viewer_fps: 15                # ảnh gửi trình duyệt; không đổi nhịp mô phỏng 25 Hz
+camera_fps: 10
+telemetry_hz: 10
+jpeg_quality: 80
+joint_speed_scale: 0.3        # lệnh khớp và Home chạy ở 30 % giới hạn vận tốc/gia tốc của robot
+min_motion_s: 0.6
+# Service edge VLM (edge/server.py) cho nút "Chạy VLM": chạy trên laptop này, hoặc trên Arduino UNO Q
+# qua `adb forward tcp:8091 tcp:8090` (hoặc `ssh -N -L 8091:127.0.0.1:8090 arduino@<ip>`).
+vlm_laptop_url: http://127.0.0.1:8090
+vlm_board_url: http://127.0.0.1:8091
+vlm_timeout_s: 180            # một request /v1/plan, gồm cả truyền ảnh
