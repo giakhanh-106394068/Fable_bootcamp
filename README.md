@@ -69,10 +69,25 @@ cây tìm kiếm, vật cản nới rộng, đích của task), hai camera, nh�
 
 ### VLM trong web UI
 
-Chọn nơi chạy rồi bấm **Chạy VLM**. Mô phỏng vẫn chạy trong lúc chờ. Khi có kết quả, một popup liệt kê các nhiệm vụ
-VLM đưa ra (gắp khối nào, đặt vào ô nào) và so với cách đọc câu theo luật. Popup cũng kiểm kết quả với cảnh, liệt kê
-các khối perception thấy cùng sai số so với mô phỏng, và thời gian từng phần. **Xem kết quả** mở lại popup. Kết quả
-chỉ để xem: robot không tự chạy theo. Địa chỉ đặt trong `configs/webui.yaml`.
+Chọn nơi chạy rồi bấm **Chạy VLM**. Mô phỏng vẫn chạy trong lúc chờ. Perception và VLM chạy ở board/laptop; khi có
+kết quả, popup hiện câu trả lời của VLM (gắp khối nào, đặt vào ô nào, so với cách đọc câu theo luật) và chuỗi kỹ năng
+sinh từ câu trả lời đó. Mỗi kỹ năng là một khối có trạng thái và số liệu riêng:
+
+1. **Phát hiện vật** (perception): pose khối VLM chọn trong hệ `world`, yaw, sai số so với mô phỏng (chỉ để đánh giá).
+2. **Tiếp cận vật** (motion plan): tới tư thế tiền-gắp trên khối; planner, số waypoint, thời gian lập và chạy.
+3. **Gắp vật** (pick): hạ thẳng, đóng kẹp, nhấc lên.
+4. **Tới điểm thả** (motion plan): mang khối tới trên ô thả.
+5. **Thả vật** (place): hạ vào ô, mở kẹp, rút lên; ghi lượng xoay cổ tay khi thả.
+6. **Về home** (không gian khớp).
+
+Khối 2–6 chạy trên PC. **Lập kế hoạch chuyển động** cho expert gắp-thả chạy thử cả chuỗi với khối và ô VLM chọn; khối
+đang chạy thử sáng lên, và nếu thất bại thì khối gây lỗi được đánh dấu. Đích gắp là pose perception đo, không phải pose
+thật; tâm ô lấy từ cấu hình cảnh. **Thực thi** cho robot chạy đúng chuỗi action đã chạy thử, từng action qua validator,
+từng khối chuyển từ đang thực thi sang xong; DỪNG/Esc hủy. Sau cùng mô phỏng chấm kết quả. Chỉ chạy plan một bước.
+
+Robot không tự chạy: phải bấm **Lập kế hoạch** rồi **Thực thi** trong popup. Lập kế hoạch cần các khối còn nằm đúng chỗ
+reset đặt, cả lúc chụp lẫn lúc bấm; muốn chạy lại sau khi thực thi thì Reset cảnh rồi chạy VLM lại. **Xem kết quả**
+mở lại popup. Địa chỉ đặt trong `configs/webui.yaml`.
 
 - **laptop** (`vlm_laptop_url`, `http://127.0.0.1:8090`): cần build llama.cpp và tải model một lần theo
   `edge/README.md`, với `EDGE_ROOT=~/edge_vlm_pc`. Sau đó không cần mở thêm terminal.
@@ -124,8 +139,9 @@ python -m pytest -m "not slow"   # bỏ các lần chạy đầu-cuối
   (đã gặp 48, 501, 503: `no_continuous_ik`); ARM-vla cho kết quả y hệt. Episode đó được báo là lỗi lập kế hoạch,
   robot không chạy.
 - Chỉ có expert viết sẵn; không có VLA, thu dữ liệu, huấn luyện hay đánh giá (những phần đó vẫn ở ARM-vla).
-- VLM (web UI) chỉ đưa ra task plan để xem; chưa có executor chạy plan đó (`ARCHITECTURE.md` mục 8, 10).
-  Chế độ Arduino UNO Q chưa được thử vì chưa có board.
+- VLM (web UI) chỉ chạy plan một bước, từ cảnh vừa reset; chưa có executor nhiều bước hay vòng chụp lại rồi lập lại
+  kế hoạch (`ARCHITECTURE.md` mục 8, 10). Lần chạy thử dùng chính vật lý mô phỏng, và bộ kiểm tra va chạm vẫn thấy pose
+  thật của mọi khối, nên kết quả chưa phản ánh robot thật. Chế độ Arduino UNO Q chưa được thử vì chưa có board.
 
 ## Nguồn gốc
 
