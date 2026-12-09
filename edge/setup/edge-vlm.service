@@ -9,6 +9,8 @@ Type=simple
 User=arduino
 Environment=EDGE_ROOT=/home/arduino/edge_vlm
 Environment=MLOCK=1
+# MODEL, MMPROJ, THREADS... của run_server.sh đặt trong file này (không bắt buộc); ghi đè các dòng Environment ở trên
+EnvironmentFile=-/home/arduino/edge_vlm/edge-vlm.env
 # cho phép --mlock khoá toàn bộ model trong RAM
 LimitMEMLOCK=infinity
 ExecStart=/bin/bash /home/arduino/edge_vlm/edge/setup/run_server.sh

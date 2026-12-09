@@ -126,6 +126,7 @@ src/fable_robot/
   webui/                 FastAPI + WebSocket, trang tĩnh
 tests/                   pytest
 edge/                    code chạy trên Arduino UNO Q (service HTTP, perception, VLM qua llama.cpp); xem edge/README.md
+docs/                    giải thích có hình: kiến trúc, kết nối Arduino UNO Q ↔ PC, llama.cpp trên board
 ```
 
 Sinh lại mô hình (chỉ khi đổi URDF hoặc tham số chuyển đổi): `python scripts/urdf_to_mjcf.py ur3e`.
@@ -148,5 +149,6 @@ python -m pytest -m "not slow"   # bỏ các lần chạy đầu-cuối
 - VLM (web UI) chỉ chạy plan một bước, từ cảnh vừa reset; chưa có executor nhiều bước hay vòng chụp lại rồi lập lại
   kế hoạch (`ARCHITECTURE.md` mục 8, 10). Lần chạy thử dùng chính vật lý mô phỏng, và bộ kiểm tra va chạm vẫn thấy pose
   thật của mọi khối, nên kết quả chưa phản ánh robot thật. Chế độ Arduino UNO Q đã chạy đầu-cuối với cảnh khác màu
-  (giai đoạn A, khoảng 9,6 s mỗi lệnh; `ARCHITECTURE.md` mục 8); chưa chạy lâu dài hay qua systemd.
+  (giai đoạn A, khoảng 9,6 s mỗi lệnh; `ARCHITECTURE.md` mục 8); service trên board chạy bằng systemd
+  (`edge/README.md` bước 8), chưa chạy lâu dài.
 

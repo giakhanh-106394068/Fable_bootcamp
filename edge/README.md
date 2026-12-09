@@ -25,7 +25,8 @@ edge/
     ├── build_llama_cpp.sh   build llama-server + llama-mtmd-cli, ghi commit
     ├── download_models.sh   tải một VLM Q8_0 + mmproj (VLM=smolvlm hoặc lfm25), ghi SHA256
     ├── run_server.sh        chạy llama-server; tham số qua biến môi trường
-    └── edge-vlm.service     unit systemd gọi run_server.sh
+    ├── edge-vlm.service     unit systemd gọi run_server.sh (model chọn trong ~/edge_vlm/edge-vlm.env)
+    └── edge-server.service  unit systemd chạy service edge, sau llama-server
 ```
 
 Test trên PC (llama-server giả ở `tests/llama_stub.py`, không cần model): `tests/test_edge_task_planner.py`,
@@ -120,17 +121,28 @@ Trên board:
    `127.0.0.1` (đổi bằng `EDGE_HOST`, chỉ trong mạng tin cậy vì chưa có xác thực), mỗi lúc chỉ nhận một request,
    bận thì trả 503.
 
-8. Khi đã chạy ổn, cài systemd cho llama-server (sửa `User` và đường dẫn trong unit nếu khác):
+8. Khi đã chạy ổn, cài systemd để llama-server và service edge tự chạy khi board bật (sửa `User` và đường dẫn trong
+   unit nếu khác). Model chọn bằng `~/edge_vlm/edge-vlm.env`, không phải sửa unit; không có file này thì dùng mặc
+   định của `run_server.sh` (SmolVLM). Ví dụ với LFM2.5-VL:
 
    ```bash
-   sudo cp ~/edge_vlm/edge/setup/edge-vlm.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now edge-vlm
-   journalctl -u edge-vlm -f
+   printf '%s\n' "MODEL=$HOME/edge_vlm/models/LFM2.5-VL-450M-Q8_0.gguf" \
+       "MMPROJ=$HOME/edge_vlm/models/mmproj-LFM2.5-VL-450m-Q8_0.gguf" > ~/edge_vlm/edge-vlm.env
    ```
 
-   Dừng llama-server đang chạy tay trước, để không trùng cổng 8080. Service edge chưa có unit systemd; chạy tay như
-   bước 7.
+   Dừng llama-server và service đang chạy tay (bước 5, 7) để không trùng cổng, rồi:
+
+   ```bash
+   sudo cp ~/edge_vlm/edge/setup/edge-vlm.service ~/edge_vlm/edge/setup/edge-server.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now edge-vlm edge-server
+   journalctl -u edge-vlm -u edge-server -f
+   ```
+
+   - Unit đặt `MLOCK=1`: `run_server.sh` truyền `--load-mode mmap+mlock` (llama.cpp `5e070c0` không còn cờ `--mlock`).
+   - Sửa code trong `~/edge_vlm/edge` thì `sudo systemctl restart edge-server`; đổi model trong `edge-vlm.env` thì
+     `sudo systemctl restart edge-vlm`.
+   - `adb forward` mất mỗi khi board khởi động lại hoặc rút cáp: chạy lại lệnh forward trên PC.
 
 ## Trạng thái
 
@@ -147,7 +159,10 @@ Arduino UNO Q".
 - Bước 5 và 7: llama-server (LFM2.5-VL, `THREADS=4`) và `python3 -m edge.server` chạy tay; PC gọi qua
   `adb forward tcp:8091 tcp:8090`. Benchmark giai đoạn A qua service: đúng 40/40 câu có khối trên bàn, cả vòng p50
   9,6 s. Web UI chế độ "Arduino UNO Q" chạy đầu-cuối (VLM → lập kế hoạch → thực thi thành công).
-- Bước 8 (systemd) chưa thử trên board.
+- Bước 8: `edge-vlm` (LFM2.5-VL qua `edge-vlm.env`) và `edge-server` đã bật bằng `systemctl enable --now`; một request
+  `/v1/plan` từ PC trả lời đúng (VLM 9,0 s, perception 651 ms). Lần thử đầu, `edge-vlm` khởi động lại liên tục với lỗi
+  `invalid argument: --mlock`; đã sửa `run_server.sh`. Reboot thử: hai service tự chạy lại 15 s sau khi board khởi động,
+  request đầu tiên trả lời đúng (cả vòng 9,75 s); `adb forward` trên PC mất và phải chạy lại.
 
 Đã chạy trên PC x86 (Ubuntu, conda env `humanoid`, `EDGE_ROOT=~/edge_vlm_pc`), chỉ để kiểm code và độ chính xác:
 
@@ -162,4 +177,4 @@ Arduino UNO Q".
 - `server.py` trước llama-server thật: `/v1/plan` và `/v1/perceive` trả kết quả đúng định dạng. Số đo xem
   `ARCHITECTURE.md` mục 7–9.
 - Test PC: `tests/test_edge_*.py`, `tests/test_task_plan.py` và `tests/test_referring.py` pass (50 test, 08/12/2026).
-- `edge-vlm.service` chưa được thử (PC không chạy unit này; trên board cũng chưa).
+- `edge-vlm.service` không chạy trên PC (chỉ dùng trên board).

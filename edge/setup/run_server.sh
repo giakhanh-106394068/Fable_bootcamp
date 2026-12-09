@@ -11,9 +11,10 @@ THREADS="${THREADS:-4}"     # chốt lại theo benchmark 1-4 thread
 CTX="${CTX:-2048}"          # phải chứa token ảnh + prompt + output
 
 extra=()
-# MLOCK=1 giữ model trong RAM (latency ổn định); cần LimitMEMLOCK trong systemd hoặc `ulimit -l` đủ lớn
+# MLOCK=1 giữ model trong RAM (latency ổn định); cần LimitMEMLOCK trong systemd hoặc `ulimit -l` đủ lớn.
+# llama.cpp b13094 (commit 5e070c0) bỏ cờ --mlock: dùng --load-mode mmap+mlock (mmap rồi khoá trong RAM)
 if [ "${MLOCK:-0}" = 1 ]; then
-    extra+=(--mlock)
+    extra+=(--load-mode mmap+mlock)
 fi
 
 exec "$ROOT/llama.cpp/build/bin/llama-server" \

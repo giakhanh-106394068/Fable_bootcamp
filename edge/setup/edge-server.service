@@ -1,0 +1,20 @@
+# systemd unit: service edge (edge/server.py: perception + task plan qua HTTP :8090) tự khởi động khi board bật.
+# Giả định user Linux là `arduino` và bố trí ~/edge_vlm như edge/README.md; sửa User/đường dẫn nếu khác.
+# Service hỏi llama-server ở từng request, nên khởi động trước khi model nạp xong vẫn được; /health trả 503 tới lúc đó.
+[Unit]
+Description=Edge service: perception and VLM task plan over HTTP (edge/server.py)
+Wants=edge-vlm.service
+After=edge-vlm.service
+
+[Service]
+Type=simple
+User=arduino
+WorkingDirectory=/home/arduino/edge_vlm
+# EDGE_PORT, EDGE_LLAMA_URL, EDGE_VLM_TIMEOUT_S, EDGE_MAX_TOKENS (không bắt buộc)
+EnvironmentFile=-/home/arduino/edge_vlm/edge-server.env
+ExecStart=/usr/bin/python3 -m edge.server
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

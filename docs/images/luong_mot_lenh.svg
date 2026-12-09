@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 612" width="760" height="612" role="img" aria-label="Board chỉ làm bước 3–5; robot chỉ chạy sau hai lần bấm của người dùng" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13">
+  <title>Luồng một lệnh: board chỉ làm bước 3–5; robot chỉ chạy sau hai lần bấm của người dùng</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#8c8c8c"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#257de0"/>
+    </marker>
+  </defs>
+  <rect width="760" height="612" rx="8" fill="#ffffff"/>
+  <text x="24" y="34" font-size="15" font-weight="600" fill="#191919">Board chỉ làm bước 3–5; robot chỉ chạy sau hai lần bấm của người dùng</text>
+
+  <!-- nền phần chạy trên board -->
+  <rect x="352" y="50" width="384" height="544" rx="8" fill="#f3f3f3"/>
+
+  <!-- đường đời -->
+  <g stroke="#8c8c8c" stroke-width="1" stroke-dasharray="4 4">
+    <line x1="80" x2="80" y1="116" y2="588"/>
+    <line x1="248" x2="248" y1="116" y2="588"/>
+    <line x1="452" x2="452" y1="116" y2="588"/>
+    <line x1="644" x2="644" y1="116" y2="588"/>
+  </g>
+
+  <!-- tiêu đề cột -->
+  <g fill="#ffffff" stroke="#8c8c8c" stroke-width="1.25">
+    <rect x="24" y="60" width="112" height="56" rx="8"/>
+    <rect x="160" y="60" width="176" height="56" rx="8"/>
+    <rect x="368" y="60" width="168" height="56" rx="8"/>
+    <rect x="560" y="60" width="168" height="56" rx="8"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="80" y="84" font-weight="600" fill="#191919">Người dùng</text>
+    <text x="80" y="100" font-size="11.5" fill="#666666">trình duyệt</text>
+    <text x="248" y="84" font-weight="600" fill="#191919">Web UI + mô phỏng</text>
+    <text x="248" y="100" font-size="11.5" fill="#666666">PC</text>
+    <text x="452" y="84" font-weight="600" fill="#191919">Service edge</text>
+    <text x="452" y="100" font-size="11.5" fill="#666666">board</text>
+    <text x="644" y="84" font-weight="600" fill="#191919">llama-server</text>
+    <text x="644" y="100" font-size="11.5" fill="#666666">board</text>
+  </g>
+
+  <!-- thông điệp -->
+  <g fill="none" stroke="#8c8c8c" stroke-width="1.25">
+    <path d="M80 152H248" marker-end="url(#arrow)"/>
+    <path d="M248 196H452" marker-end="url(#arrow)"/>
+    <path d="M452 280H644" marker-end="url(#arrow)"/>
+    <path d="M644 324H452" marker-end="url(#arrow)"/>
+    <path d="M452 368H248" marker-end="url(#arrow)"/>
+    <path d="M248 412H80" marker-end="url(#arrow)"/>
+  </g>
+  <g fill="none" stroke="#257de0" stroke-width="2">
+    <path d="M80 456H248" marker-end="url(#arrow-accent)"/>
+    <path d="M80 532H248" marker-end="url(#arrow-accent)"/>
+  </g>
+  <g fill="#8c8c8c" fill-opacity="0.35">
+    <rect x="448" y="224" width="8" height="24" rx="2"/>
+    <rect x="244" y="474" width="8" height="24" rx="2"/>
+    <rect x="244" y="550" width="8" height="24" rx="2"/>
+  </g>
+
+  <g font-size="11.5" fill="#191919">
+    <text x="164" y="144" text-anchor="middle">1. Chạy VLM + câu lệnh</text>
+    <text x="350" y="188" text-anchor="middle">2. POST /v1/plan, ảnh RGB-D</text>
+    <text x="464" y="240">3. perception ~0,6 s</text>
+    <text x="548" y="272" text-anchor="middle">4. ảnh + prompt + schema</text>
+    <text x="548" y="316" text-anchor="middle">5. JSON khối + ô, ~9 s</text>
+    <text x="350" y="360" text-anchor="middle">6. objects + plan</text>
+    <text x="164" y="404" text-anchor="middle">7. popup chuỗi kỹ năng</text>
+    <text x="164" y="448" text-anchor="middle" font-weight="600">8. Lập kế hoạch</text>
+    <text x="236" y="490" text-anchor="end">chạy thử, 8–13 s</text>
+    <text x="164" y="524" text-anchor="middle" font-weight="600">9. Thực thi</text>
+    <text x="236" y="566" text-anchor="end">action qua validator</text>
+  </g>
+</svg>

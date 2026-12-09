@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 412" width="760" height="412" role="img" aria-label="Mọi cổng chỉ nghe 127.0.0.1; cáp USB nối hai bên qua adb" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13">
+  <title>Kết nối: mọi cổng chỉ nghe 127.0.0.1; cáp USB nối hai bên qua adb</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#8c8c8c"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#257de0"/>
+    </marker>
+  </defs>
+  <rect width="760" height="412" rx="8" fill="#ffffff"/>
+  <text x="24" y="34" font-size="15" font-weight="600" fill="#191919">Mọi cổng chỉ nghe 127.0.0.1; cáp USB nối hai bên qua adb</text>
+
+  <rect x="24" y="60" width="712" height="112" rx="8" fill="none" stroke="#d0d0d0" stroke-width="1.25"/>
+  <text x="40" y="84" font-weight="600" fill="#191919">PC (Ubuntu)</text>
+  <rect x="24" y="232" width="712" height="156" rx="8" fill="none" stroke="#d0d0d0" stroke-width="1.25"/>
+  <text x="40" y="256" font-weight="600" fill="#191919">Arduino UNO Q</text>
+
+  <g fill="none" stroke="#8c8c8c" stroke-width="1.25">
+    <path d="M232 128H284" marker-end="url(#arrow)"/>
+    <path d="M476 128H528" marker-end="url(#arrow)"/>
+    <path d="M528 300H476" marker-end="url(#arrow)"/>
+    <path d="M284 300H232" marker-end="url(#arrow)"/>
+    <path d="M624 328V352H136V328" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  </g>
+  <path d="M624 156V272" fill="none" stroke="#257de0" stroke-width="2" marker-end="url(#arrow-accent)"/>
+  <text x="612" y="200" text-anchor="end" font-weight="600" fill="#191919">cáp USB-C</text>
+  <text x="612" y="216" text-anchor="end" font-size="11.5" fill="#666666">giao thức adb</text>
+
+  <g fill="none" stroke="#8c8c8c" stroke-width="1.25">
+    <rect x="40" y="100" width="192" height="56" rx="8"/>
+    <rect x="284" y="100" width="192" height="56" rx="8"/>
+    <rect x="528" y="100" width="192" height="56" rx="8"/>
+    <rect x="528" y="272" width="192" height="56" rx="8"/>
+    <rect x="284" y="272" width="192" height="56" rx="8"/>
+    <rect x="40" y="272" width="192" height="56" rx="8"/>
+  </g>
+  <text x="52" y="124" font-weight="600" fill="#191919">Trình duyệt</text>
+  <text x="52" y="140" font-size="11.5" fill="#666666">http://127.0.0.1:8765</text>
+  <text x="296" y="124" font-weight="600" fill="#191919">Web UI (main.py)</text>
+  <text x="296" y="140" font-size="11.5" fill="#666666">gọi 127.0.0.1:8091</text>
+  <text x="540" y="124" font-weight="600" fill="#191919">adb server</text>
+  <text x="540" y="140" font-size="11.5" fill="#666666">forward 8091 → 8090</text>
+  <text x="540" y="296" font-weight="600" fill="#191919">adbd</text>
+  <text x="540" y="312" font-size="11.5" fill="#666666">đầu adb trên board</text>
+  <text x="296" y="296" font-weight="600" fill="#191919">Service edge</text>
+  <text x="296" y="312" font-size="11.5" fill="#666666">nghe 127.0.0.1:8090</text>
+  <text x="52" y="296" font-weight="600" fill="#191919">llama-server</text>
+  <text x="52" y="312" font-size="11.5" fill="#666666">nghe 127.0.0.1:8080</text>
+  <text x="380" y="374" text-anchor="middle" font-size="11.5" fill="#666666">8081 → 8080: benchmark đọc /props, bỏ qua service</text>
+</svg>

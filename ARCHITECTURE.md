@@ -24,7 +24,7 @@ RAM bao nhiêu, và tỉ lệ thành công đầu-cuối là bao nhiêu.
 | Phase | Nội dung | Trạng thái |
 |---|---|---|
 | 1. Edge VLM runtime | llama.cpp + SmolVLM-500M trên UNO Q, benchmark | **Đã chạy trên board** (09/12/2026): build, SmolVLM và LFM2.5-VL, 1–4 thread, benchmark giai đoạn A (mục 8) |
-| 2. Communication | Service HTTP trên board, client trên PC | **Đã chạy trên board**: service edge trên UNO Q, PC gọi qua `adb forward tcp:8091 tcp:8090`; web UI chế độ UNO Q chạy đầu-cuối (mục 8). `edge-vlm.service` (systemd) chưa thử |
+| 2. Communication | Service HTTP trên board, client trên PC | **Đã chạy trên board**: service edge trên UNO Q, PC gọi qua `adb forward tcp:8091 tcp:8090`; web UI chế độ UNO Q chạy đầu-cuối (mục 8). llama-server và service chạy bằng systemd (`edge-vlm`, `edge-server`) |
 | 3. MuJoCo env | UR3e, 2F-85, camera RGB và RGB-D, khối, ô thả | **Đã có**: scene `rgb_sorting_table`, `rgb_sorting_pairs` (màu lặp), `rgb_sorting_wall`, ... |
 | 4. Skill library | IK analytic/numerical, A*, RRT, expert gắp-thả 8 giai đoạn | **Đã có** |
 | 5. Task integration | Kiểm tra task plan, executor nhiều bước | Một phần: `ground_command` kiểm màu/ô, `tasks/plan.py` có câu và đáp án chuẩn để chấm điểm; web UI chạy plan một bước với khối VLM chọn (theo màu khi mỗi khối một màu, theo số khi có màu lặp) và đích từ perception (`plan_vlm`); chưa có executor nhiều bước |
@@ -438,8 +438,9 @@ cảnh một câu mẫu và một câu diễn đạt khác nêu khối màu duy 
   8,98 s) → lập kế hoạch 8–9 s trên PC → thực thi: thành công, lệch tâm ô 0,1 mm.
 
 **Kết luận:** giai đoạn A chạy đầu-cuối trên UNO Q với LFM2.5-VL-450M và prompt v5: đúng 40/40 câu có khối trên bàn,
-khoảng 9,6 s mỗi lệnh, llama-server khoảng 1,06 GB RAM. Chưa đo: p99 trên ≥ 100 request, xung CPU, chạy lâu dài,
-systemd, SmolVLM qua service.
+khoảng 9,6 s mỗi lệnh, llama-server khoảng 1,06 GB RAM. llama-server và service chạy bằng systemd (edge/README bước
+8) và tự chạy lại sau reboot (thử một lần; `adb forward` trên PC phải chạy lại). Chưa đo: p99 trên ≥ 100 request,
+xung CPU, chạy lâu dài, SmolVLM qua service.
 
 ## 9. Thời gian và lỗi
 

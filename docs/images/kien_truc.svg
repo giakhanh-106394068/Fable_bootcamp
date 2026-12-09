@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 540" width="760" height="540" role="img" aria-label="Board chọn khối và đo vị trí; PC lập và chạy chuyển động" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13">
+  <title>Kiến trúc: Board chọn khối và đo vị trí; PC lập và chạy chuyển động</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#8c8c8c"/>
+    </marker>
+  </defs>
+  <rect width="760" height="540" rx="8" fill="#ffffff"/>
+  <text x="24" y="34" font-size="15" font-weight="600" fill="#191919">Board chọn khối và đo vị trí; PC lập và chạy chuyển động</text>
+
+  <!-- hai máy -->
+  <rect x="24" y="76" width="376" height="440" rx="8" fill="none" stroke="#d0d0d0" stroke-width="1.25"/>
+  <text x="40" y="100" font-weight="600" fill="#191919">PC (Ubuntu, i7-9850H)</text>
+  <rect x="520" y="76" width="216" height="440" rx="8" fill="none" stroke="#d0d0d0" stroke-width="1.25"/>
+  <text x="536" y="100" font-weight="600" fill="#191919">Arduino UNO Q</text>
+  <text x="536" y="118" font-size="11.5" fill="#666666">Debian 13 · 3,6 GiB RAM</text>
+
+  <!-- mũi tên -->
+  <g fill="none" stroke="#8c8c8c" stroke-width="1.25">
+    <path d="M220 188V236" marker-end="url(#arrow)"/>
+    <path d="M220 292V340" marker-end="url(#arrow)"/>
+    <path d="M220 396V444" marker-end="url(#arrow)"/>
+    <path d="M56 472H40V160H56" marker-end="url(#arrow)"/>
+    <path d="M384 256H536" marker-end="url(#arrow)"/>
+    <path d="M536 280H384" marker-end="url(#arrow)"/>
+    <path d="M628 324V372" marker-end="url(#arrow)"/>
+  </g>
+
+  <!-- PC -->
+  <rect x="56" y="132" width="328" height="56" rx="8" fill="none" stroke="#8c8c8c" stroke-width="1.25"/>
+  <text x="68" y="156" font-weight="600" fill="#191919">Mô phỏng MuJoCo</text>
+  <text x="68" y="172" font-size="11.5" fill="#666666">UR3e + 2F-85, camera cổ tay RGB-D 320 × 240</text>
+
+  <rect x="56" y="236" width="328" height="56" rx="8" fill="none" stroke="#8c8c8c" stroke-width="1.25"/>
+  <text x="68" y="260" font-weight="600" fill="#191919">Web UI · 127.0.0.1:8765</text>
+  <text x="68" y="276" font-size="11.5" fill="#666666">gửi ảnh + câu lệnh lên board, hiện popup kỹ năng</text>
+
+  <rect x="56" y="340" width="328" height="56" rx="8" fill="none" stroke="#8c8c8c" stroke-width="1.25"/>
+  <text x="68" y="364" font-weight="600" fill="#191919">Lập kế hoạch chuyển động</text>
+  <text x="68" y="380" font-size="11.5" fill="#666666">expert gắp-thả, IK, RRT; chạy thử trước</text>
+
+  <rect x="56" y="444" width="328" height="56" rx="8" fill="none" stroke="#8c8c8c" stroke-width="1.25"/>
+  <text x="68" y="468" font-weight="600" fill="#191919">SafetyValidator + controller</text>
+  <text x="68" y="484" font-size="11.5" fill="#666666">kiểm từng action; STOP/Esc hủy ngay</text>
+
+  <!-- board -->
+  <rect x="536" y="236" width="184" height="88" rx="8" fill="none" stroke="#8c8c8c" stroke-width="1.25"/>
+  <text x="548" y="260" font-weight="600" fill="#191919">Service edge :8090</text>
+  <text x="548" y="276" font-size="11.5" fill="#666666">edge/server.py</text>
+  <text x="548" y="292" font-size="11.5" fill="#666666">perception (numpy) ~0,6 s</text>
+  <text x="548" y="308" font-size="11.5" fill="#666666">chọn prompt v5 hoặc v6</text>
+
+  <rect x="536" y="372" width="184" height="88" rx="8" fill="#e5effc" stroke="#257de0" stroke-width="2"/>
+  <text x="548" y="396" font-weight="600" fill="#191919">llama-server :8080</text>
+  <text x="548" y="412" font-size="11.5" fill="#191919">LFM2.5-VL-450M Q8_0</text>
+  <text x="548" y="428" font-size="11.5" fill="#191919">4 thread · ~9 s mỗi câu</text>
+  <text x="548" y="444" font-size="11.5" fill="#191919">JSON schema ép output</text>
+
+  <!-- nhãn mũi tên -->
+  <g font-size="11.5">
+    <text x="228" y="216" fill="#666666">ảnh + pose camera</text>
+    <text x="228" y="320" fill="#666666">khối + ô VLM chọn</text>
+    <text x="228" y="424" fill="#666666">chuỗi action đã chạy thử</text>
+    <text x="460" y="248" text-anchor="middle" fill="#191919">POST /v1/plan</text>
+    <text x="460" y="298" text-anchor="middle" fill="#191919">khối + plan</text>
+    <text x="460" y="336" text-anchor="middle" fill="#666666">cáp USB-C</text>
+    <text x="460" y="352" text-anchor="middle" fill="#666666">adb forward</text>
+    <text x="460" y="368" text-anchor="middle" fill="#666666">8091 → 8090</text>
+    <text x="636" y="352" fill="#666666">ảnh + prompt</text>
+  </g>
+</svg>
