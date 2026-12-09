@@ -1,0 +1,8 @@
+name: fable_robot_edge
+description: >
+  Arduino UNO Q + Arduino App Lab edge service for Fable Robot: receives RGB/RGB-D camera frames and
+  UR3e joint states over HTTP, converts them into normalized numeric features for ML training, and
+  returns rule-based object recognition and robot control commands.
+ports:
+  - 8090
+bricks: []

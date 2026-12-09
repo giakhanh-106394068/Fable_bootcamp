@@ -16,9 +16,14 @@ xem `ARCHITECTURE.md` (mục 2, 5, 7, 11). Thư mục này được chép lên b
 ```
 edge/
 ├── README.md
-├── server.py                service HTTP :8090 (`/health`, `/v1/plan`, `/v1/perceive`), stdlib + numpy + Pillow
+├── GUIDE_UNO_Q_APP_LAB.md   hướng dẫn chạy & giải thích kiến trúc thu dữ liệu train + rule-based cho UNO Q / App Lab
+├── server.py                service HTTP :8090 (`/health`, `/v1/status`, `/v1/plan`, `/v1/perceive`, `/v1/ingest`, `/v1/predict`, `/v1/dataset/*`)
 ├── task_planner.py          prompt + JSON schema, gọi llama-server, kiểm tra plan (chỉ thư viện chuẩn)
 ├── perception.py            RGB-D → vị trí, yaw, màu của khối trong hệ world (numpy)
+├── features.py              RGB[/D] + góc khớp robot → vector số chuẩn hóa để train model (numpy)
+├── rule_controller.py       nhận diện vật thể & sinh lệnh điều khiển robot rule-based + tín hiệu MCU (numpy)
+├── dataset_store.py         lưu/xuất dataset JSONL, CSV, NPZ an toàn luồng
+├── app_lab/                 template Arduino App Lab (`app.yaml`, `python/main.py`, `sketch/sketch.ino`)
 └── setup/
     ├── build_llama_cpp.sh   build llama-server + llama-mtmd-cli, ghi commit
     ├── download_models.sh   tải một VLM Q8_0 + mmproj (VLM=smolvlm hoặc lfm25), ghi SHA256
@@ -27,7 +32,9 @@ edge/
 ```
 
 Test trên PC (llama-server giả ở `tests/llama_stub.py`, không cần model): `tests/test_edge_task_planner.py`,
-`tests/test_edge_perception.py` (so với pose thật trong mô phỏng), `tests/test_edge_server.py`.
+`tests/test_edge_perception.py` (so với pose thật trong mô phỏng), `tests/test_edge_server.py`,
+`tests/test_edge_features_and_rules.py` (số hóa RGB + góc khớp, rule-based, dataset, HTTP end-to-end).
+Hướng dẫn chi tiết cho chế độ thu dữ liệu & điều khiển rule-based trên Arduino App Lab xem [GUIDE_UNO_Q_APP_LAB.md](GUIDE_UNO_Q_APP_LAB.md).
 Benchmark giai đoạn A chạy từ PC: `scripts/vlm_stage_a.py`, gọi thẳng llama-server.
 
 Trên board:
