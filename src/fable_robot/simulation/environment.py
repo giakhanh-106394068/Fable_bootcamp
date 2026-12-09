@@ -93,10 +93,11 @@ class Environment:
                                   "shrink the workspace or move the place area")
 
     def reset(self, seed: int, *, instruction: str | None = None, color: str | None = None,
-              drop_zone: str | None = None, layout: list[dict] | None = None) -> None:
+              drop_zone: str | None = None, layout: list[dict] | None = None, target: int | None = None) -> None:
         self.rng = np.random.default_rng(seed)
         self._reset_robot()
-        self.task.reset(self.rng, instruction=instruction, color=color, drop_zone=drop_zone, layout=layout)
+        self.task.reset(self.rng, instruction=instruction, color=color, drop_zone=drop_zone, layout=layout,
+                        target=target)
         self.episode_seed = seed
         self.collision = self.scene_collision
         if self.cfg.planner.cartesian is not None:

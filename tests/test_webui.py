@@ -445,12 +445,17 @@ def test_vlm_plan_runs_beside_the_simulation_and_is_checked_against_the_scene(ma
     gate.set()
     v = finish_vlm(s)
     assert v["state"] == "done", v
-    assert v["steps"] == [{"color": color, "zone": zone}] == v["rule_steps"] and v["warnings"] == []
+    number = next(o["id"] for o in v["objects"] if o["color"] == color)
+    assert v["status"] == "ok" and v["steps"] == [{"object": number, "color": color, "zone": zone}]
+    assert v["rules"] == {"status": "ok", "steps": v["steps"]} and v["warnings"] == []
     assert sorted(o["color"] for o in v["objects"]) == sorted(task.object_colors)
     assert all(o["error_mm"] < 5.0 for o in v["objects"])
-    assert {"decode", "perception", "vlm", "total"} <= set(v["timings_ms"]) and v["model"]["prompt_version"]
+    # mỗi khối một màu: VLM gọi khối theo màu (prompt v5), service đổi màu ra số khối perception đánh
+    assert {"decode", "perception", "vlm", "total"} <= set(v["timings_ms"]) and v["model"]["prompt_version"] == "v5"
     assert llama.requests[-1]["messages"][0]["content"][-1]["text"] == f"Instruction: {sentence}"
-    assert any(m["text"].startswith("VLM on laptop") and f"{color} -> {zone}" in m["text"] for m in s.messages)
+    assert any(m["text"].startswith("VLM on laptop") and f"#{number} {color} -> {zone}" in m["text"]
+               for m in s.messages)
+    assert s.frames["vlm"][1].startswith(b"\x89PNG")  # ảnh VLM thấy, gửi trình duyệt như một khung
 
     # kết quả về sau khi cảnh đã reset: vẫn hiện nhưng bị đánh dấu, không so sai số với cảnh mới
     gate.clear()
@@ -462,16 +467,17 @@ def test_vlm_plan_runs_beside_the_simulation_and_is_checked_against_the_scene(ma
     assert "the scene or the robot changed since the frame was taken" in v["warnings"]
     assert all(o["error_mm"] is None for o in v["objects"])
 
-    # VLM đọc nhầm ô thả: kết quả vẫn hiện, kèm cảnh báo so với cách đọc theo luật của cùng câu
+    # VLM đọc nhầm ô thả: kết quả vẫn hiện, kèm cảnh báo so với cách luật đọc cùng câu trên cùng perception
     color = s.env.task.object_colors[0]
     other = next(z for z in s.cfg.scene.place_zones if z != zone)
-    llama.answer = lambda *_: json.dumps({"steps": [{"color": color, "zone": other}]})
+    llama.answer = lambda instruction, objects, zones: json.dumps(
+        {"status": "ok", "steps": [{"object": next(n for n, c in objects if c == color), "zone": other}]})
     run(s, "vlm_plan", {"backend": "laptop", "instruction": f"Place the {color} block in the {zone} zone"})
     v = finish_vlm(s)
-    assert v["state"] == "done" and v["steps"] == [{"color": color, "zone": other}]
-    assert v["rule_steps"] == [{"color": color, "zone": zone}]
-    assert v["warnings"] == [f"the rule-based reading of the sentence is {color} -> {zone}; the VLM answered "
-                             "differently"]
+    number = next(o["id"] for o in v["objects"] if o["color"] == color)
+    assert v["state"] == "done" and v["steps"] == [{"object": number, "color": color, "zone": other}]
+    assert v["rules"] == {"status": "ok", "steps": [{"object": number, "color": color, "zone": zone}]}
+    assert v["warnings"] == [f"the rules read ok #{number} {color} -> {zone}; the VLM answered differently"]
 
 
 def test_a_vlm_answer_is_planned_and_executed_as_a_pick_and_place(make_session, edge_service):
@@ -486,7 +492,8 @@ def test_a_vlm_answer_is_planned_and_executed_as_a_pick_and_place(make_session, 
     sentence = f"Pick up the {color} block and place it in the {zone} zone"
     run(s, "vlm_plan", {"backend": "laptop", "instruction": sentence})
     v = finish_vlm(s)
-    assert v["state"] == "done" and v["steps"] == [{"color": color, "zone": zone}] and v["warnings"] == []
+    assert v["state"] == "done" and v["steps"][0]["color"] == color and v["steps"][0]["zone"] == zone
+    assert v["warnings"] == []
     with pytest.raises(CommandError, match="no finished VLM answer"):
         run(s, "plan_vlm", {"id": v["id"] + 1})
 
@@ -536,17 +543,19 @@ def test_a_vlm_answer_is_planned_and_executed_as_a_pick_and_place(make_session, 
         run(s, "plan_vlm", {"id": v["id"]})
 
 
-def test_a_vlm_plan_grasps_where_perception_saw_the_block_and_runs_one_step_only(make_session, edge_service):
+def test_a_vlm_plan_grasps_where_perception_saw_the_block_and_needs_a_block(make_session, edge_service):
     llama, edge_url = edge_service
     s = make_session(task="pick_place", planner="bidirectional_rrt", webui={"vlm_laptop_url": edge_url})
-    task, zones = s.env.task, s.cfg.scene.place_zones
+    task = s.env.task
     color, zone = task.color, task.command.drop_zone
     sentence = f"Pick up the {color} block and place it in the {zone} zone"
-    llama.answer = lambda *_: json.dumps({"steps": [{"color": c, "zone": z}
-                                                    for c, z in zip(task.object_colors[:2], zones[:2])]})
+    # khung mỗi khối một màu (prompt v5): VLM không có cách từ chối, câu trả lời không phải plan theo màu là lỗi
+    llama.answer = lambda *_: json.dumps({"status": "ambiguous", "steps": []})
     run(s, "vlm_plan", {"backend": "laptop", "instruction": sentence})
-    with pytest.raises(CommandError, match="only one-step plans"):
-        run(s, "plan_vlm", {"id": finish_vlm(s)["id"]})
+    v = finish_vlm(s)
+    assert v["state"] == "error" and "no valid plan" in v["error"]
+    with pytest.raises(CommandError, match="no finished VLM answer"):
+        run(s, "plan_vlm", {"id": v["id"]})
 
     from llama_stub import perfect
 
@@ -561,6 +570,43 @@ def test_a_vlm_plan_grasps_where_perception_saw_the_block_and_runs_one_step_only
     assert s.plan is None and s._telemetry()["vlm"]["motion"]["state"] == "failed"
     assert s._telemetry()["vlm"]["motion"]["skill"] == "pick"  # khối hỏng: kẹp không trúng khối
     assert s.episode_command == previous
+
+
+def test_two_blocks_of_one_colour_are_told_apart_by_number(make_session, edge_service):
+    from fable_robot.tasks.referring import relations_for, sentence as name_block
+
+    llama, edge_url = edge_service
+    s = make_session(task="pick_place", scene="rgb_sorting_pairs", planner="bidirectional_rrt",
+                     webui={"vlm_laptop_url": edge_url})
+    task = s.env.task
+    colors = task.object_colors
+    assert len(colors) == 4 and len(set(colors)) == 3
+    examples = s.info["task"]["examples"]  # câu mẫu theo vị trí của cảnh này, không phải câu chỉ nêu màu
+    assert any(" closest to " in e or " farthest " in e or "robot's" in e or " next to " in e for e in examples)
+    twin = next(i for i, c in enumerate(colors) if colors.count(c) == 2 and i != task.command.target_index)
+    relation, landmark = relations_for(colors, s._object_positions()[:, :2], twin, task.facing)[0]
+    text = name_block("pick_place", "template", relation, colors[twin], landmark, "green")
+
+    # model giả chỉ đọc màu: câu có hai khối hợp, trả lời ambiguous; luật đọc được quan hệ trên cùng perception
+    run(s, "vlm_plan", {"backend": "laptop", "instruction": text})
+    v = finish_vlm(s)
+    assert v["status"] == "ambiguous" and v["steps"] == [] and v["rules"]["status"] == "ok"
+    number = v["rules"]["steps"][0]["object"]
+    with pytest.raises(CommandError, match="answered ambiguous"):
+        run(s, "plan_vlm", {"id": v["id"]})
+
+    # VLM chọn đúng số của khối đó: kế hoạch gắp đúng khối, không phải khối cùng màu kia
+    llama.answer = lambda *_: json.dumps({"status": "ok", "steps": [{"object": number, "zone": "green"}]})
+    run(s, "vlm_plan", {"backend": "laptop", "instruction": text})
+    v = finish_vlm(s)
+    assert v["status"] == "ok" and v["steps"] == v["rules"]["steps"] and v["warnings"] == []
+    seen = next(o for o in v["objects"] if o["id"] == number)
+    assert seen["error_mm"] < 5.0 and seen["color"] == colors[twin]
+    summary = run(s, "plan_vlm", {"id": v["id"]})
+    assert summary["success"] and summary["grasp_target"] == "perception"
+    assert task.command.target_index == twin and task.command.drop_zone == "green"
+    truth = task.object_pose(twin).pos
+    assert np.hypot(seen["x_mm"] / 1000 - truth[0], seen["y_mm"] / 1000 - truth[1]) < 0.005
 
 
 def test_vlm_errors_reach_the_page_and_the_session_keeps_running(make_session):
@@ -653,7 +699,8 @@ def test_laptop_vlm_starts_its_services_and_stops_them_with_the_web_ui(make_sess
         time.sleep(0.02)
     v = s._telemetry()["vlm"]
     assert v["state"] == "done", v
-    assert "starting" in phases and v["startup_s"] > 0 and v["steps"] == [{"color": color, "zone": zone}]
+    assert "starting" in phases and v["startup_s"] > 0 and v["status"] == "ok"
+    assert (v["steps"][0]["color"], v["steps"][0]["zone"]) == (color, zone)
     argv = json.loads((root / "argv.json").read_text())  # model đúng theo config, chỉ nghe loopback
     assert argv[argv.index("-m") + 1] == str(root / "models" / "vlm.gguf")
     assert argv[argv.index("--mmproj") + 1] == str(root / "models" / "mmproj.gguf")

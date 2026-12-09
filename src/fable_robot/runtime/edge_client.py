@@ -15,11 +15,17 @@ import uuid
 
 import numpy as np
 
-API_VERSION = "0"
+API_VERSION = "1"
+STATUSES = ("ok", "ambiguous", "infeasible")
 
 
 class EdgeClientError(RuntimeError):
-    """The edge service cannot be reached, timed out, refused the request or sent a malformed reply."""
+    """The edge service cannot be reached, timed out, refused the request or sent a malformed reply; ``http_status``
+    is the service's HTTP error code (422: the VLM gave no valid plan), None for the other failures."""
+
+    def __init__(self, message: str, http_status: int | None = None):
+        super().__init__(message)
+        self.http_status = http_status
 
 
 def png_bytes(image: np.ndarray) -> bytes:
@@ -76,16 +82,14 @@ def _error_text(error: urllib.error.HTTPError) -> str:
     return str(data.get("error", data)) if isinstance(data, dict) else str(data)
 
 
-def post(base_url: str, path: str, parts: dict[str, tuple[bytes, str]], timeout_s: float) -> dict:
-    """POST ``parts`` to the edge service and return its JSON reply; every failure raises EdgeClientError."""
-    content_type, body = encode_multipart(parts)
-    url = base_url.rstrip("/") + path
-    request = urllib.request.Request(url, data=body, headers={"Content-Type": content_type})
+def _fetch(request: urllib.request.Request, timeout_s: float) -> bytes:
+    """Body of the reply; every failure raises EdgeClientError (with the HTTP status for HTTP errors)."""
+    url = request.full_url
     try:
         with urllib.request.urlopen(request, timeout=timeout_s) as reply:
-            data = reply.read()
+            return reply.read()
     except urllib.error.HTTPError as e:
-        raise EdgeClientError(f"{url}: HTTP {e.code}: {_error_text(e)}") from None
+        raise EdgeClientError(f"{url}: HTTP {e.code}: {_error_text(e)}", e.code) from None
     except urllib.error.URLError as e:
         if isinstance(e.reason, TimeoutError):
             raise EdgeClientError(f"{url}: no answer within {timeout_s:g} s") from None
@@ -94,6 +98,18 @@ def post(base_url: str, path: str, parts: dict[str, tuple[bytes, str]], timeout_
         raise EdgeClientError(f"{url}: no answer within {timeout_s:g} s") from None
     except (OSError, http.client.HTTPException) as e:  # kết nối bị đóng giữa chừng
         raise EdgeClientError(f"{url}: connection failed: {type(e).__name__}: {e}") from None
+
+
+def get_text(url: str, timeout_s: float) -> str:
+    """Body of a GET (service /health, llama-server /props); every failure raises EdgeClientError."""
+    return _fetch(urllib.request.Request(url), timeout_s).decode("utf-8", "replace")
+
+
+def post(base_url: str, path: str, parts: dict[str, tuple[bytes, str]], timeout_s: float) -> dict:
+    """POST ``parts`` to the edge service and return its JSON reply; every failure raises EdgeClientError."""
+    content_type, body = encode_multipart(parts)
+    url = base_url.rstrip("/") + path
+    data = _fetch(urllib.request.Request(url, data=body, headers={"Content-Type": content_type}), timeout_s)
     try:
         return json.loads(data)
     except ValueError:
@@ -106,23 +122,34 @@ def _finite(values, n: int) -> bool:
 
 
 def read_reply(reply, need_plan: bool) -> dict:
-    """The parts of a /v1/plan or /v1/perceive reply the PC uses, checked: plan steps (block colour, drop zone),
-    detected blocks with a finite world position and yaw, timings and model; anything else raises EdgeClientError."""
+    """The parts of a /v1/plan or /v1/perceive reply the PC uses, checked: detected blocks (number, colour, finite
+    world position and yaw), the plan's status and steps (block number of a detected block, drop zone; one step when
+    "ok", none otherwise), the image the VLM saw (base64 PNG), timings and model; anything else raises
+    EdgeClientError."""
     if not isinstance(reply, dict) or reply.get("api_version") != API_VERSION or reply.get("frame") != "world":
         raise EdgeClientError(f"the reply is not an api_version {API_VERSION!r} answer in the world frame")
     objects = []
     for o in reply.get("objects") if isinstance(reply.get("objects"), list) else [None]:
-        if (not isinstance(o, dict) or not isinstance(o.get("color"), str) or not _finite(o.get("position_m"), 3)
+        if (not isinstance(o, dict) or isinstance(o.get("id"), bool) or not isinstance(o.get("id"), int)
+                or not isinstance(o.get("color"), str) or not _finite(o.get("position_m"), 3)
                 or not _finite([o.get("yaw_rad")], 1)):
             raise EdgeClientError(f"malformed object in the reply: {o!r}")
-        objects.append({"color": o["color"], "position_m": [float(v) for v in o["position_m"]],
+        objects.append({"id": o["id"], "color": o["color"], "position_m": [float(v) for v in o["position_m"]],
                         "yaw_rad": float(o["yaw_rad"])})
+    numbers = [o["id"] for o in objects]
+    if len(set(numbers)) != len(numbers):
+        raise EdgeClientError(f"the reply numbers two blocks alike: {numbers}")
     out = {"objects": objects, "timings_ms": reply.get("timings_ms") or {}, "model": reply.get("model") or {}}
     if need_plan:
-        steps = (reply.get("plan") or {}).get("steps") if isinstance(reply.get("plan"), dict) else None
-        if not isinstance(steps, list) or not steps or not all(
-                isinstance(s, dict) and isinstance(s.get("color"), str) and isinstance(s.get("zone"), str)
-                for s in steps):
+        plan = reply.get("plan") if isinstance(reply.get("plan"), dict) else {}
+        status, steps = plan.get("status"), plan.get("steps")
+        if (status not in STATUSES or not isinstance(steps, list) or len(steps) != (1 if status == "ok" else 0)
+                or not all(isinstance(s, dict) and not isinstance(s.get("object"), bool) and s.get("object") in numbers
+                           and isinstance(s.get("zone"), str) for s in steps)):
             raise EdgeClientError(f"malformed plan in the reply: {reply.get('plan')!r}")
-        out["steps"] = [{"color": s["color"], "zone": s["zone"]} for s in steps]
+        color = {o["id"]: o["color"] for o in objects}
+        out["status"] = status
+        out["steps"] = [{"object": s["object"], "color": color[s["object"]], "zone": s["zone"]} for s in steps]
+        image = reply.get("vlm_image_png")
+        out["vlm_image_png"] = image if isinstance(image, str) else None
     return out

@@ -41,6 +41,7 @@ class Detection:
     top_pixels: int              # số pixel thuộc mặt trên, dùng để tính tâm và yaw
     extent_m: np.ndarray         # (2,) cạnh [ngắn, dài] đo được của mặt trên
     color_share: float           # tỉ lệ pixel của blob mang màu thắng phiếu
+    pixel_uv: np.ndarray         # (2,) tâm các pixel mặt trên trong ảnh (cột, hàng), pixel; chỗ đánh số cho VLM
 
 
 def world_points(depth: np.ndarray, camera: CameraModel) -> tuple[np.ndarray, np.ndarray]:
@@ -151,10 +152,12 @@ def detect_blocks(rgb: np.ndarray, depth: np.ndarray, camera: CameraModel, *, co
         color = colors[int(votes.argmax())] if share > 0.5 else "unknown"
         pts = points[rows, cols]
         # dải hẹp quanh mặt trên: ít điểm mặt bên lẫn vào (tâm, yaw ổn hơn); quá hẹp thì mất điểm khi depth nhiễu
-        top = pts[np.abs(pts[:, 2] - surface_z_m - height) < top_tolerance_m]
+        on_top = np.abs(pts[:, 2] - surface_z_m - height) < top_tolerance_m
+        top = pts[on_top]
         if len(top) < min_pixels:  # chỉ thấy mặt bên (bị che): không đủ để định vị
             continue
         xy, yaw, extent = footprint(top[:, :2])
         centre = np.r_[xy, np.median(top[:, 2]) - height / 2]
-        found.append(Detection(color, centre, yaw, len(blob), len(top), extent, float(share)))
+        uv = np.array([cols[on_top].mean(), rows[on_top].mean()]) + 0.5  # tâm pixel ở (cột + 0,5, hàng + 0,5)
+        found.append(Detection(color, centre, yaw, len(blob), len(top), extent, float(share), uv))
     return sorted(found, key=lambda d: -d.pixels)

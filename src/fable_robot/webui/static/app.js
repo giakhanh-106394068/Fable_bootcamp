@@ -4,7 +4,7 @@
 // server messages stay English, planner failure codes get a Vietnamese explanation here.
 
 const UI = {info: null, tele: null, ws: null, loading: false, filled: false, vlmPending: null, vlmShown: null,
-  vlmPlanning: false, vlmChainKey: null};
+  vlmPlanning: false, vlmChainKey: null, vlmImage: null};
 const $ = (id) => document.getElementById(id);
 const decoding = {};      // tên khung -> đang giải mã một JPEG
 const latestFrame = {};   // tên khung -> JPEG mới nhất chờ giải mã (khung cũ hơn bị bỏ)
@@ -294,7 +294,8 @@ function renderVlm(v, busy) {
   let status = "";
   if (running && v.phase === "starting") status = `đang khởi động VLM trên ${v.label} (nạp model)… ${fmt(v.elapsed_s, 1)} s`;
   else if (running) status = `đang chạy trên ${v.label}… ${fmt(v.elapsed_s, 1)} s`;
-  else if (v && v.state === "done") status = `lần ${v.id}: ${v.steps.length} nhiệm vụ, ${fmt(v.round_trip_s, 1)} s`;
+  else if (v && v.state === "done") status = `lần ${v.id}: ${v.status === "ok" ? "1 nhiệm vụ" : v.status}, ` +
+    `${fmt(v.round_trip_s, 1)} s`;
   else if (v && v.state === "error") status = `lần ${v.id}: lỗi`;
   $("vlm-status").textContent = status;
   if (v && !running && UI.vlmPending === v.id) {  // chỉ tự mở popup cho request do tab này gửi
@@ -369,39 +370,45 @@ function showVlm(v) {
     const t = v.timings_ms || {};
     const model = v.model || {};
     const usage = model.usage || {};
-    // kết quả inference: gắp khối nào, đặt vào ô nào; so với cách đọc câu theo luật
+    // kết quả inference: gắp khối số mấy (perception đánh số trên ảnh), đặt vào ô nào; so với cách luật đọc câu
     const answer = el("div", "vlm-answer");
-    v.steps.forEach((s, i) => {
-      const line = el("p");
-      line.append(el("b", "", `VLM${v.steps.length > 1 ? ` bước ${i + 1}` : ""}:`), " gắp khối ", chip(s.color),
-        " → đặt vào ô ", chip(s.zone), el("span", "muted", ` (${ms(t.vlm)})`));
-      answer.append(line);
-    });
-    if (v.rule_steps) {
-      const same = JSON.stringify(v.rule_steps) === JSON.stringify(v.steps);
+    const line = el("p");
+    line.append(el("b", "", "VLM:"), " ", ...said(v), el("span", "muted", ` (${ms(t.vlm)})`));
+    answer.append(line);
+    if (v.rules) {
+      const same = JSON.stringify(v.rules) === JSON.stringify({status: v.status, steps: v.steps});
       const rule = el("p", same ? "ok" : "bad");
-      rule.append(same ? "Khớp với cách đọc câu theo luật: " : "Khác với cách đọc câu theo luật: ");
-      v.rule_steps.forEach((s, i) => rule.append(i ? ", " : "", chip(s.color), " → ", chip(s.zone)));
+      rule.append(same ? "Khớp với cách luật đọc câu (trên cùng kết quả perception): "
+        : "Khác cách luật đọc câu (trên cùng kết quả perception): ", ...said(v.rules));
       answer.append(rule);
     } else {
-      answer.append(el("p", "muted", "Câu ngoài các dạng mẫu: không có cách đọc theo luật để so sánh."));
+      answer.append(el("p", "muted", "Câu ngoài các mẫu của luật: luật không đọc được, chỉ VLM trả lời câu này."));
     }
     if (v.warnings.length) {
       const list = el("ul", "warn-list");
       for (const w of v.warnings) list.append(el("li", "", w));
       answer.append(list);
     }
-    parts.push(answer, el("h3", "", "Chuỗi kỹ năng sinh từ kết quả VLM"),
+    const seen = el("figure", "vlm-image");
+    // v5 (mỗi khối một màu): ảnh gốc, VLM gọi khối theo màu; v6 (có màu lặp): ảnh xoay, có số khối
+    const byColour = v.model && v.model.prompt_version === "v5";
+    seen.append(Object.assign(el("canvas"), {id: "cam-vlm"}), el("figcaption", "muted", byColour
+      ? "Ảnh VLM thấy: ảnh eih gốc; mỗi khối một màu nên VLM gọi khối theo màu, service đổi ra số khối perception đánh."
+      : "Ảnh VLM thấy: ảnh eih xoay để robot ở cạnh dưới, mỗi khối mang số perception đánh."));
+    parts.push(answer, seen, el("h3", "", "Chuỗi kỹ năng sinh từ kết quả VLM"),
       Object.assign(el("div"), {id: "vlm-chain"}));
     // chi tiết: bảng perception và thời gian của service, thu gọn mặc định
     const table = el("table");
     const head = el("tr");
-    for (const h of ["Màu", "X (mm)", "Y (mm)", "Yaw (°)", "Sai số xy so với mô phỏng (mm)"]) head.append(el("th", "", h));
+    for (const h of ["Số", "Màu", "X (mm)", "Y (mm)", "Yaw (°)", "Sai số xy so với mô phỏng (mm)"]) {
+      head.append(el("th", "", h));
+    }
     table.append(head);
     for (const o of v.objects) {
       const row = el("tr");
       const cell = el("td");
       cell.append(chip(o.color));
+      row.append(el("td", "", `#${o.id}`));
       row.append(cell, ...[fmt(o.x_mm, 1), fmt(o.y_mm, 1), fmt(o.yaw_deg, 1), fmt(o.error_mm, 1)]
         .map((text) => el("td", "", text)));
       table.append(row);
@@ -417,7 +424,16 @@ function showVlm(v) {
   }
   $("vlm-body").replaceChildren(...parts);
   if (!failed) renderVlmChain(v, UI.tele);
+  if (!failed && UI.vlmImage) showFrame("vlm", UI.vlmImage);
   $("vlm-modal").hidden = false;
+}
+
+// câu trả lời {status, steps}: "khối #2 (đỏ) → ô xanh", hoặc lý do không chọn khối nào
+function said(answer) {
+  if (answer.status === "ambiguous") return ["câu lệnh hợp với nhiều khối (ambiguous): không chọn khối nào"];
+  if (answer.status === "infeasible") return ["không khối hoặc ô nào hợp câu lệnh (infeasible)"];
+  const s = answer.steps[0];
+  return ["gắp khối ", el("b", "", `#${s.object}`), " ", chip(s.color), " → đặt vào ô ", chip(s.zone)];
 }
 
 function details(title, ...body) {
@@ -490,9 +506,8 @@ function renderVlmChain(v, t) {
     t.planning_skill, metrics.success, fmt(metrics.error_xy_m * 1000, 0), t.task && t.task.task]);
   if (key === UI.vlmChainKey) return;
   UI.vlmChainKey = key;
-  if (v.steps.length !== 1) {
-    box.replaceChildren(el("p", "bad", `Plan có ${v.steps.length} bước: chưa có executor nhiều bước, chỉ chạy được ` +
-      "plan một bước."));
+  if (v.status !== "ok") {
+    box.replaceChildren(el("p", "muted", `VLM trả lời ${v.status}: không có khối để gắp nên không có chuỗi kỹ năng.`));
     return;
   }
   const step = v.steps[0];
@@ -510,12 +525,12 @@ function renderVlmChain(v, t) {
   const route = (b) => (b && b.route ? [`${b.route}, ${b.waypoints ?? "–"} waypoint`] : []);
 
   // 1. phát hiện vật: kết quả perception của khối VLM chọn
-  const o = v.objects.find((x) => x.color === step.color);
+  const o = v.objects.find((x) => x.id === step.object);
   const detect = o
     ? skillCard(1, "Phát hiện vật", `perception · ${v.label}`, "ok", "thấy khối", [
-      [chip(o.color), ` (${fmt(o.x_mm, 0)}, ${fmt(o.y_mm, 0)}) mm`], `yaw ${fmt(o.yaw_deg, 1)}°`,
+      [`#${o.id} `, chip(o.color), ` (${fmt(o.x_mm, 0)}, ${fmt(o.y_mm, 0)}) mm`], `yaw ${fmt(o.yaw_deg, 1)}°`,
       `sai số ${o.error_mm === null ? "–" : fmt(o.error_mm, 1) + " mm"} · ${ms((v.timings_ms || {}).perception)}`])
-    : skillCard(1, "Phát hiện vật", `perception · ${v.label}`, "bad", `không thấy khối ${step.color}`, []);
+    : skillCard(1, "Phát hiện vật", `perception · ${v.label}`, "bad", `không thấy khối #${step.object}`, []);
   const zoneLine = (text) => [text, chip(step.zone)];
   const cards = [detect,
     skillCard(2, "Tiếp cận vật", `motion plan · ${planner}`, states.approach, label("approach"),
@@ -539,7 +554,7 @@ function renderVlmChain(v, t) {
   if (t.task && t.task.task !== "pick_place") {
     notes.push(el("p", "bad", "Chỉ chạy được với task pick_place (đổi trong mục Cấu hình rồi chạy lại VLM)."));
   } else if (!o) {
-    notes.push(el("p", "bad", `Perception không thấy khối ${step.color}: không lập kế hoạch được.`));
+    notes.push(el("p", "bad", `Perception không có khối #${step.object}: không lập kế hoạch được.`));
   } else if (UI.vlmPlanning) {
     bar.append(el("span", "", "Đang chạy thử cả chuỗi trong mô phỏng; robot chưa chuyển động…"));
   } else if (!plan || (m && m.state === "failed")) {
@@ -616,7 +631,10 @@ function connect() {
     const bytes = new Uint8Array(event.data);
     const n = bytes[0];
     const name = new TextDecoder().decode(bytes.subarray(1, 1 + n));
-    showFrame(name, new Blob([bytes.subarray(1 + n)], {type: "image/jpeg"}));
+    // khung "vlm" là ảnh PNG VLM đã thấy, gửi một lần mỗi kết quả: giữ lại để vẽ khi mở popup
+    const blob = new Blob([bytes.subarray(1 + n)], {type: name === "vlm" ? "image/png" : "image/jpeg"});
+    if (name === "vlm") UI.vlmImage = blob;
+    showFrame(name, blob);
   };
   UI.ws.onclose = () => {
     $("state").textContent = STATES.disconnected;

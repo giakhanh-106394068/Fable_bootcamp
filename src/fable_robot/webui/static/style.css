@@ -67,6 +67,8 @@ td input { width: 90px; }
   font-size: 12px; white-space: pre-wrap; word-break: break-all; user-select: all; }
 #vlm-modal .dialog { width: min(1140px, 96vw); }
 .vlm-answer p { margin: 4px 0; }
+.vlm-image { margin: 6px 0; }
+.vlm-image canvas { width: 480px; max-width: 100%; image-rendering: pixelated; border: 1px solid #ccc; }
 /* chuỗi khối kỹ năng: mỗi khối một thẻ, nối bằng mũi tên; màu viền theo trạng thái */
 .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px 4px; margin: 6px 0 8px; }
 .flow-arrow { align-self: center; color: var(--muted); font-size: 18px; }

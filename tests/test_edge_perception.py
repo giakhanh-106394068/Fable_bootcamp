@@ -58,6 +58,10 @@ def test_blocks_localised_from_the_wrist_camera(make_env):
             truth = task.object_pose(task.object_colors.index(f.color))
             error = f.position_m - truth.pos
             assert np.linalg.norm(error[:2]) < 0.005 and abs(error[2]) < 0.003, f"seed {seed} {f.color} {error}"
+            # chỗ đánh số cho VLM: tâm mặt trên thật chiếu vào ảnh (hình học camera mô phỏng là chính xác)
+            top = np.linalg.inv(cam.world_T_cam) @ np.r_[truth.pos + [0, 0, cfg.scene.object_size_m[2] / 2], 1.0]
+            uv = [cam.fx * top[0] / top[2] + cam.cx, cam.fy * top[1] / top[2] + cam.cy]
+            assert np.linalg.norm(f.pixel_uv - uv) < 3.0, f"seed {seed} {f.color} {f.pixel_uv} {uv}"
             yaw_error = wrap(f.yaw_rad - np.arctan2(truth.rot[1, 0], truth.rot[0, 0]), np.pi)
             assert abs(np.degrees(wrap(yaw_error, np.pi / 2))) < 10, f"seed {seed} {f.color}"
             flips += abs(yaw_error) > np.pi / 4  # nhầm cạnh 35/40 mm: đã đo ~3 %, chỉ chặn khi thành phổ biến

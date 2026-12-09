@@ -42,7 +42,9 @@ Ghi đè trường bằng `set`, ví dụ `"set": ["webui.port=8770", "task.preg
 
 Mỗi loại một thư mục trong [configs/](configs/), chọn theo tên trong `config.yaml`:
 
-- `scenes/`: `rgb_sorting_table` (3 khối, 3 ô thả), `rgb_sorting_wall` (thêm tường ngăn), `obstacles`, `tabletop`
+- `scenes/`: `rgb_sorting_table` (3 khối, 3 ô thả), `rgb_sorting_pairs` (4 khối, một màu lặp: câu lệnh phải nêu khối
+  bằng quan hệ, ví dụ "the red block closest to the robot"), `rgb_sorting_wall` (thêm tường ngăn), `obstacles`,
+  `tabletop`
 - `planners/`: `expert` (nội suy khớp), `cartesian_astar`, `bidirectional_rrt`
 - `kinematics/`: `analytic` (8 nghiệm dạng đóng) hoặc `numerical` (DLS nhiều seed)
 - `tasks/`: `reaching` (đưa TCP tới 100 mm trên khối), `pick_place` (gắp khối, thả vào ô; cần A* hoặc RRT)
@@ -70,8 +72,9 @@ cây tìm kiếm, vật cản nới rộng, đích của task), hai camera, nh�
 ### VLM trong web UI
 
 Chọn nơi chạy rồi bấm **Chạy VLM**. Mô phỏng vẫn chạy trong lúc chờ. Perception và VLM chạy ở board/laptop; khi có
-kết quả, popup hiện câu trả lời của VLM (gắp khối nào, đặt vào ô nào, so với cách đọc câu theo luật) và chuỗi kỹ năng
-sinh từ câu trả lời đó. Mỗi kỹ năng là một khối có trạng thái và số liệu riêng:
+kết quả, popup hiện ảnh VLM đã nhìn (xoay để robot ở cạnh dưới, có số trên từng khối perception thấy), câu trả lời của
+VLM (khối số mấy, ô nào; hoặc `ambiguous`/`infeasible` khi câu hợp với nhiều khối hay không khối nào), so với cách đọc
+câu theo luật, và chuỗi kỹ năng sinh từ câu trả lời đó. Mỗi kỹ năng là một khối có trạng thái và số liệu riêng:
 
 1. **Phát hiện vật** (perception): pose khối VLM chọn trong hệ `world`, yaw, sai số so với mô phỏng (chỉ để đánh giá).
 2. **Tiếp cận vật** (motion plan): tới tư thế tiền-gắp trên khối; planner, số waypoint, thời gian lập và chạy.
@@ -109,7 +112,9 @@ main.py, config.yaml     điểm vào và lựa chọn profile
 configs/                 profile YAML
 assets/                  URDF/mesh gốc của hãng (không sửa), MJCF sinh ra, metadata, giấy phép
 scripts/urdf_to_mjcf.py  sinh assets/robots/ur3e/robot.xml từ URDF
-scripts/vlm_stage_a.py   benchmark giai đoạn A của VLM (llama-server trên board hoặc PC); xem edge/README.md
+scripts/vlm_benchmark.py benchmark VLM lập kế hoạch qua service edge (laptop hoặc board), so với luật; xem edge/README.md
+scripts/vlm_training_data.py  dữ liệu huấn luyện adapter cho VLM (ảnh đánh số + câu lệnh + đáp án), zip để tải lên Drive
+notebooks/train_vlm_planner.ipynb  LoRA cho LFM2.5-VL-450M trên Colab, xuất GGUF Q8_0 cho llama-server
 src/fable_robot/
   config.py              dataclass profile, nạp và kiểm tra config
   robots/ simulation/    MuJoCoRobot, simulator, dựng cảnh, ngẫu nhiên hoá, môi trường
@@ -138,13 +143,10 @@ python -m pytest -m "not slow"   # bỏ các lần chạy đầu-cuối
 - `cartesian_astar` trên cảnh `obstacles` (task reaching) không tìm được đường IK liên tục ở một số seed
   (đã gặp 48, 501, 503: `no_continuous_ik`); ARM-vla cho kết quả y hệt. Episode đó được báo là lỗi lập kế hoạch,
   robot không chạy.
-- Chỉ có expert viết sẵn; không có VLA, thu dữ liệu, huấn luyện hay đánh giá (những phần đó vẫn ở ARM-vla).
+- Chỉ có expert viết sẵn; không có VLA hay thu dữ liệu điều khiển (những phần đó vẫn ở ARM-vla). Riêng VLM lập kế
+  hoạch có benchmark, script sinh dữ liệu và notebook huấn luyện LoRA trên Colab (`ARCHITECTURE.md` mục 8, 11).
 - VLM (web UI) chỉ chạy plan một bước, từ cảnh vừa reset; chưa có executor nhiều bước hay vòng chụp lại rồi lập lại
   kế hoạch (`ARCHITECTURE.md` mục 8, 10). Lần chạy thử dùng chính vật lý mô phỏng, và bộ kiểm tra va chạm vẫn thấy pose
-  thật của mọi khối, nên kết quả chưa phản ánh robot thật. Chế độ Arduino UNO Q chưa được thử vì chưa có board.
+  thật của mọi khối, nên kết quả chưa phản ánh robot thật. Chế độ Arduino UNO Q đã chạy đầu-cuối với cảnh khác màu
+  (giai đoạn A, khoảng 9,6 s mỗi lệnh; `ARCHITECTURE.md` mục 8); chưa chạy lâu dài hay qua systemd.
 
-## Nguồn gốc
-
-Tách từ ARM-vla (commit `08efa62` cộng các thay đổi chưa commit ngày 2026-12-08), giữ phần UR3e, mô phỏng, lập kế
-hoạch và web UI. Đã bỏ: FR5, A2 Ultra, SmolVLA, dataset/huấn luyện/đánh giá, Qwen/VLM và nhận dạng, kitting/behavior
-tree, teleop Quest/XR, khay/vùng đệm, Pinocchio. Giấy phép mô hình: [assets/licenses/](assets/licenses/).

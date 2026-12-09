@@ -5,15 +5,40 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from fable_robot.tasks.plan import baseline_plan
+import numpy as np
 
-PROFILE = "Pick up the {color} block and place it in the {zone} zone"
+from fable_robot.tasks.plan import rule_reading
 
 
-def perfect(instruction: str, colors: list[str], zones: list[str]) -> str:
-    """A model that answers exactly what the rule-based baseline reads."""
-    steps = baseline_plan(instruction, colors, zones, PROFILE)
-    return json.dumps({"steps": [{"color": c, "zone": z} for c, z in steps]})
+def perfect(instruction: str, objects: list[tuple[int, str]], zones: list[str]) -> str:
+    """A model that reads only colours: right for blocks of a unique colour, "ambiguous" when the colour repeats
+    (it ignores the positions) and "infeasible" for sentences outside the rules' grammar."""
+    colors = [c for _, c in objects]
+    r = rule_reading(instruction, colors, np.zeros((len(colors), 2)), zones, np.array([-1.0, 0.0]))
+    if r is None:
+        return json.dumps({"status": "infeasible", "steps": []})
+    steps = [{"object": objects[r.index][0], "zone": r.zone}] if r.status == "ok" else []
+    return json.dumps({"status": r.status, "steps": steps})
+
+
+def by_colour(content: str, colors: list[str]) -> str:
+    """An answer in block numbers written as a prompt v5 answer, where block n is ``colors[n - 1]``. Anything but an
+    "ok" plan stays as it is: v5 has no way to refuse, so the service reads it as an invalid plan."""
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError:
+        return content
+    if not isinstance(data, dict) or data.get("status") != "ok":
+        return content
+    steps = [{"color": colors[s["object"] - 1], "zone": s["zone"]} for s in data["steps"]]
+    return json.dumps({"steps": steps})
+
+
+def blocks_of(text: str) -> tuple[list[tuple[int, str]], str]:
+    """(numbered blocks, instruction) of the request text after the image: "Blocks: 1 red, 2 green.\nInstruction: ..."."""
+    blocks, instruction = text.split("\n", 1)
+    pairs = [part.split() for part in blocks.removeprefix("Blocks: ").rstrip(".").split(", ")]
+    return [(int(n), c) for n, c in pairs], instruction.removeprefix("Instruction: ")
 
 
 class StubLlamaServer(BaseHTTPRequestHandler):
@@ -40,8 +65,15 @@ class StubLlamaServer(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append(body)
         props = body["response_format"]["json_schema"]["schema"]["properties"]["steps"]["items"]["properties"]
-        instruction = body["messages"][0]["content"][-1]["text"].removeprefix("Instruction: ")
-        content = self.server.answer(instruction, props["color"]["enum"], props["zone"]["enum"])
+        text = body["messages"][0]["content"][-1]["text"]
+        if "color" in props:  # prompt v5: khối gọi theo màu; ``answer`` vẫn chọn theo số, khối n là màu thứ n
+            colors = props["color"]["enum"]
+            content = by_colour(self.server.answer(text.removeprefix("Instruction: "), list(enumerate(colors, 1)),
+                                                   props["zone"]["enum"]), colors)
+        else:
+            objects, instruction = blocks_of(text)
+            assert [n for n, _ in objects] == props["object"]["enum"]  # schema chỉ nhận đúng các số trên ảnh
+            content = self.server.answer(instruction, objects, props["zone"]["enum"])
         self._reply(200, {"choices": [{"index": 0, "finish_reason": "stop",
                                        "message": {"role": "assistant", "content": content}}],
                           "usage": {"prompt_tokens": 90, "completion_tokens": 20},

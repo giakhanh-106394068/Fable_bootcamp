@@ -252,6 +252,7 @@ class SceneProfile:
     object_mass_kg: float = 0.05
     colors: list[str] = field(default_factory=lambda: ["red", "green", "blue", "yellow"])
     num_distractors: int = 0
+    repeated_colors: int = 0         # số khối lặp lại màu của một khối khác trên bàn (giai đoạn B của VLM)
     random_yaw: bool = True
     spawn_margin_m: float = 0.0      # thu nhỏ vùng làm việc của robot đoạn này ở mọi cạnh
     min_object_spacing_m: float = 0.10
@@ -851,7 +852,11 @@ def validate(cfg: RunConfig) -> None:
     sc = cfg.scene
     _validate_obstacles(sc)
     _require(sc.physics.timestep_s > 0, "scene.physics.timestep_s must be > 0")
-    _require(sc.num_distractors + 1 <= len(sc.colors), f"scene {sc.name}: num_distractors must be < number of colors")
+    # khối lặp màu chọn trong các màu đã có trên bàn: mỗi màu xuất hiện nhiều nhất hai lần
+    distinct = sc.num_distractors + 1 - sc.repeated_colors
+    _require(0 <= sc.repeated_colors <= distinct <= len(sc.colors),
+             f"scene {sc.name}: num_distractors + 1 - repeated_colors must be between repeated_colors and the number "
+             "of colors")
     _require(len(sc.object_size_m) == 3 and min(sc.object_size_m) > 0,
              f"scene {sc.name}: object_size_m needs [x, y, z] > 0")
     ws = r.workspace

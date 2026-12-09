@@ -11,7 +11,8 @@ from fable_robot.kinematics.transforms import rot_z, rotation_error, top_down_ro
 from fable_robot.planning.obstacle_map import Solid
 from fable_robot.simulation.randomizer import COLORS, sample_placements, table_layout
 from fable_robot.tasks.base import Task
-from fable_robot.tasks.language import BlockCommand, ground_command
+from fable_robot.tasks.language import BlockCommand, _slots, example_instructions, ground_command
+from fable_robot.tasks.referring import examples, read, relations_for, sentence
 from fable_robot.types import Pose, quat_to_mat
 
 
@@ -51,10 +52,14 @@ class BlockTask(Task):
             raise ValueError(f"scene {scene.name}: unknown colours {unknown}; available {list(COLORS)}")
         self.size = np.asarray(scene.object_size_m, dtype=float)  # hộp [x, y, z]
         self.n_objects = 1 + scene.num_distractors               # khối màu chọn theo seed
+        self.repeated = scene.repeated_colors                    # khối lặp màu của khối khác (giai đoạn B)
         self.half_size = self.size / 2
         self.surface_z = workspace.surface_height_m
         layout = table_layout(scene, workspace)
         self.lo, self.hi, self.zones = layout.spawn_lo, layout.spawn_hi, layout.zones
+        # hướng robot nhìn ra bàn (từ đế tới tâm vùng sinh, hệ base): gốc của trái/phải, gần/xa trong câu lệnh
+        centre = (np.asarray(self.lo, float)[:2] + np.asarray(self.hi, float)[:2]) / 2
+        self.facing = centre / np.linalg.norm(centre)
         self.divider, self.obstacles = layout.divider, layout.obstacles  # profile vật cản trong hệ base robot
         if not scene.colors or len(set(scene.colors)) != len(scene.colors):
             raise ValueError(f"scene {scene.name}: block colours must uniquely identify objects")
@@ -96,8 +101,8 @@ class BlockTask(Task):
 
     def check_layout(self, layout: list[dict]) -> tuple[list[str], list[tuple[np.ndarray, float]]]:
         """Colours and (xy, yaw) placements of an explicit layout, one {color, x_m, y_m, yaw_rad} per block on the
-        table in the robot base frame; blocks must be distinct colours of the scene, apart, on the table and clear of
-        obstacles."""
+        table in the robot base frame; blocks must be colours of the scene (distinct, or with exactly the scene's
+        repeated_colors repeats, each colour at most twice), apart, on the table and clear of obstacles."""
         if not isinstance(layout, (list, tuple)) or len(layout) != self.n_objects:
             raise ConfigError(f"{self.name}: a layout needs {self.n_objects} blocks")
         colors, placements = [], []
@@ -120,8 +125,9 @@ class BlockTask(Task):
                 raise ConfigError(f"{self.name}: the {color} block is not on the table")
             colors.append(color)
             placements.append((xy, yaw))
-        if len(set(colors)) != len(colors):
-            raise ConfigError(f"{self.name}: layout colours must be distinct")
+        if len(set(colors)) != self.n_objects - self.repeated or max(colors.count(c) for c in colors) > 2:
+            raise ConfigError(f"{self.name}: layout colours must be {self.n_objects - self.repeated} different colours"
+                              f" with {self.repeated} of them repeated once")
         for i, (a, _) in enumerate(placements):
             for j in range(i):
                 if np.linalg.norm(a - placements[j][0]) < np.linalg.norm(self.size[:2]):  # chồng nhau ở một yaw nào đó
@@ -129,24 +135,94 @@ class BlockTask(Task):
         return colors, placements
 
     def reset(self, rng: np.random.Generator, *, instruction: str | None = None,
-              color: str | None = None, drop_zone: str | None = None, layout: list[dict] | None = None) -> None:
+              color: str | None = None, drop_zone: str | None = None, layout: list[dict] | None = None,
+              target: int | None = None) -> None:
         self.command, self.target_geom_id, self.pregrasp_poses = None, None, []
         colors, placements = self._choose_colors(rng, layout)
-        command = ground_command(self.name, self.p.instruction, colors, self.scene.place_zones,
-                                 instruction=instruction, color=color, drop_zone=drop_zone)
+        # đặt khối trước khi đọc câu lệnh: khi màu lặp lại, khối đích được chọn theo vị trí (không dùng rng)
         self._place(rng, colors, placements)
-        self.object_colors, self.color = colors, command.target_color
+        self.object_colors = colors
+        command = self._ground(colors, instruction, color, drop_zone, target)
+        self.color = command.target_color
         self.command = command
         self.target_geom_id = self._geoms[command.target_index]
         self.pregrasp_poses = self._pregrasp_poses(command.target_index)
+
+    def _ground(self, colors: list[str], instruction: str | None, color: str | None, drop_zone: str | None,
+                target: int | None) -> BlockCommand:
+        """The episode command; ``target`` selects a block by slot index. With repeated colours a colour no longer
+        identifies a block, so the block is named by its position (``_ground_repeated``)."""
+        if target is not None and (isinstance(target, bool) or not isinstance(target, int)
+                                   or not 0 <= target < len(colors)):
+            raise ConfigError(f"{self.name}: target must be a block index in 0..{len(colors) - 1}")
+        if len(set(colors)) != len(colors):
+            return self._ground_repeated(colors, instruction, color, drop_zone, target)
+        if target is not None:
+            if color is not None and color != colors[target]:
+                raise ConfigError(f"{self.name}: block {target} is {colors[target]}, not {color}")
+            color = colors[target]
+        return ground_command(self.name, self.p.instruction, colors, self.scene.place_zones,
+                              instruction=instruction, color=color, drop_zone=drop_zone)
+
+    def _ground_repeated(self, colors: list[str], instruction: str | None, color: str | None,
+                         drop_zone: str | None, target: int | None) -> BlockCommand:
+        """Command in a scene where a colour repeats: a sentence is read with ``referring.read`` on the true layout;
+        otherwise the block (``target``, the only block of ``color`` or the first one a relation singles out) gets a
+        sentence generated from the relations that single it out. The profile template is not used here."""
+        zones, placing = list(self.scene.place_zones), self.name == "pick_place"
+        positions = np.array([[b["x_m"], b["y_m"]] for b in self.placements])
+        if drop_zone is not None and not placing:
+            raise ConfigError("reaching has no drop zone")
+        text = self.p.instruction if instruction is None else instruction.strip()
+        if instruction is not None or not _slots(text, self.name):
+            r = read(self.name, text, colors, positions, zones, self.facing)
+            if r is None:
+                example = examples(self.name, colors, positions, zones, self.facing)[0]
+                raise ConfigError(f"{self.name}: unrecognized instruction {text!r}. Example: {example}")
+            if r.status != "ok":
+                raise ConfigError(f"{self.name}: {r.status} instruction {text!r} for blocks {', '.join(colors)}")
+            if ((target is not None and target != r.index) or (color is not None and color != colors[r.index])
+                    or (drop_zone is not None and drop_zone != r.zone)):
+                raise ConfigError(f"{self.name}: instruction conflicts with the selected block or drop zone")
+            return BlockCommand(self.name, text, r.index, colors[r.index], r.zone)
+        if target is None and color is not None:
+            same = [i for i, c in enumerate(colors) if c == color]
+            if len(same) != 1:
+                raise ConfigError(f"{self.name}: {len(same)} {color} blocks in this episode; select one by index")
+            target = same[0]
+        if target is None:
+            target = next(i for i in range(len(colors)) if relations_for(colors, positions, i, self.facing))
+        elif color is not None and color != colors[target]:
+            raise ConfigError(f"{self.name}: block {target} is {colors[target]}, not {color}")
+        found = relations_for(colors, positions, target, self.facing)
+        if not found:
+            raise ConfigError(f"{self.name}: no relation singles out block {target} ({colors[target]})")
+        zone = (colors[target] if drop_zone is None else drop_zone) if placing else None
+        if placing and zone not in zones:
+            raise ConfigError(f"{self.name}: no {zone!r} drop zone in this scene; available zones: {', '.join(zones)}")
+        relation, landmark = found[0]
+        return BlockCommand(self.name, sentence(self.name, "template", relation, colors[target], landmark, zone),
+                            target, colors[target], zone)
 
     def _choose_colors(self, rng: np.random.Generator,
                        layout: list[dict] | None) -> tuple[list[str], list[tuple[np.ndarray, float]] | None]:
         """Colours in slot order and, for an explicit layout, the placements (None: drawn by ``_place``)."""
         # bố trí theo seed giữ đúng thứ tự gọi rng (màu, rồi vị trí) như ARM-vla: cùng seed cho cùng cảnh
         if layout is None:
-            return [str(c) for c in rng.choice(self.scene.colors, size=self.n_objects, replace=False)], None
+            distinct = rng.choice(self.scene.colors, size=self.n_objects - self.repeated, replace=False)
+            # màu lặp chọn trong các màu đã có trên bàn; cảnh không lặp màu không gọi thêm rng (seed cũ giữ nguyên)
+            repeats = rng.choice(distinct, size=self.repeated, replace=False) if self.repeated else []
+            return [str(c) for c in [*distinct, *repeats]], None
         return self.check_layout(layout)
+
+    def instruction_examples(self) -> list[str]:
+        """Sentences the task reads for the blocks as they are now."""
+        zones = list(self.scene.place_zones)
+        if len(set(self.object_colors)) == len(self.object_colors):
+            return example_instructions(self.name, self.object_colors, zones)
+        positions = np.array([self.object_pose(i).pos[:2] for i in range(self.n_objects)])
+        return examples(self.name, self.object_colors, positions, zones if self.name == "pick_place" else [],
+                        self.facing)
 
     def _place(self, rng: np.random.Generator, colors: list[str],
                placements: list[tuple[np.ndarray, float]] | None) -> None:

@@ -36,8 +36,9 @@ class PickPlaceTask(BlockTask):
             raise ConfigError("pick_place: lift, support and settling thresholds must be finite and positive")
 
     def reset(self, rng: np.random.Generator, *, instruction: str | None = None,
-              color: str | None = None, drop_zone: str | None = None, layout: list[dict] | None = None) -> None:
-        super().reset(rng, instruction=instruction, color=color, drop_zone=drop_zone, layout=layout)
+              color: str | None = None, drop_zone: str | None = None, layout: list[dict] | None = None,
+              target: int | None = None) -> None:
+        super().reset(rng, instruction=instruction, color=color, drop_zone=drop_zone, layout=layout, target=target)
         _, self.zone_center, self.zone_size = self.zones[self.scene.place_zones.index(self.command.drop_zone)]
         self.grasp = GraspCollisionChecker(self.robot, self.target_geom_id)
         self.initial_z = float(self.object_pose().pos[2])

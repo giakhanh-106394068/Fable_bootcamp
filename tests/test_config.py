@@ -31,6 +31,9 @@ def test_only_the_base_profiles_are_shipped():
     ({"overrides": {"planner": {"name": "x"}}}, "select another profile"),
     ({"episodes": 0}, "episodes"),
     ({"webui": {"host": "0.0.0.0"}}, "loopback"),
+    # 4 khối với 2 khối lặp màu chỉ còn 2 màu khác nhau: không đủ để mỗi màu lặp nhiều nhất một lần
+    ({"scene": "rgb_sorting_pairs", "overrides": {"scene": {"repeated_colors": 3}}}, "repeated_colors"),
+    ({"scene": "rgb_sorting_table", "overrides": {"scene": {"num_distractors": 3}}}, "repeated_colors"),
 ])
 def test_invalid_configurations_are_refused(cli, match):
     with pytest.raises(ConfigError, match=match):

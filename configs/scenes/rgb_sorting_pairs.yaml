@@ -1,0 +1,27 @@
+# Giai đoạn B của VLM: như rgb_sorting_table nhưng có bốn khối, ba màu khác nhau và một khối lặp lại một trong ba
+# màu đó (chọn theo seed). Màu không còn là định danh: câu lệnh phân biệt hai khối cùng màu bằng vị trí so với robot
+# hoặc so với khối khác (tasks/referring.py); VLM chọn khối theo số perception đánh trên ảnh.
+name: rgb_sorting_pairs
+physics:
+  timestep_s: 0.002
+  integrator: implicitfast
+  cone: elliptic
+  impratio: 10             # theo khuyến nghị của model Menagerie 2F-85 (chống trượt khi kẹp)
+object_size_m: [0.035, 0.040, 0.035]   # khối [x, y, z] = 35 x 40 x 35 mm (z = chiều cao)
+object_mass_kg: 0.05
+colors: [red, green, blue]
+num_distractors: 3            # bốn khối trên bàn; task chọn một khối làm đích
+repeated_colors: 1            # một khối lặp màu của một khối khác
+random_yaw: true
+spawn_margin_m: 0.0
+min_object_spacing_m: 0.10
+check_reachability: true      # góc vùng sinh và tâm ô thả, nhìn từ trên xuống
+table:
+  size_m: [1.10, 1.20]        # mặt bàn [x, y]: từ 0,25 m sau đế tới 0,85 m phía trước, ±0,6 m hai bên
+  center_m: [-0.30, 0.0]
+  height_m: 0.75              # độ cao mặt bàn so với sàn; mặt bàn ngang đế robot (surface_height_m)
+  thickness_m: 0.04
+  leg_size_m: 0.05
+  rgba: [0.55, 0.42, 0.30, 1.0]
+place_zones: [red, green, blue]   # ô thả (miếng phẳng có màu, không va chạm), mỗi màu khối một ô
+place_zone_size_m: [0.05, 0.05]   # 3 ô xếp cạnh nhau trong dải 150-160 mm; khối 35 x 40 mm lọt vừa

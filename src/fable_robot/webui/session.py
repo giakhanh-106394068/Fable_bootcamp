@@ -2,6 +2,7 @@
 every command; the web server only queues commands and reads the snapshots published here."""
 from __future__ import annotations
 
+import base64
 import concurrent.futures
 import copy
 import json
@@ -27,8 +28,7 @@ from fable_robot.runtime import edge_client, edge_local
 from fable_robot.runtime.inference import run_episode
 from fable_robot.runtime.runner import make_loop, make_safety
 from fable_robot.simulation.environment import Environment
-from fable_robot.tasks.language import example_instructions
-from fable_robot.tasks.plan import baseline_plan
+from fable_robot.tasks.plan import rule_reading
 from fable_robot.types import Pose, Trajectory
 from fable_robot.webui.drawing import add_axes, add_points, add_polyline, add_solids, draw_search, encode_jpeg
 
@@ -44,7 +44,7 @@ VIEW_ACTIONS = {"rotate": mujoco.mjtMouse.mjMOUSE_ROTATE_V, "pan": mujoco.mjtMou
 TASK_TARGET_RGBA = (1.0, 1.0, 1.0, 0.9)  # trắng: khác màu trục và đường plan trong khung nhìn
 # nơi chạy VLM -> (tên hiển thị, trường URL của service edge trong WebUIProfile)
 VLM_BACKENDS = {"laptop": ("laptop", "vlm_laptop_url"), "uno_q": ("Arduino UNO Q", "vlm_board_url")}
-VLM_PUBLIC = ("id", "state", "phase", "backend", "label", "url", "instruction", "steps", "rule_steps", "objects",
+VLM_PUBLIC = ("id", "state", "phase", "backend", "label", "url", "instruction", "status", "steps", "rules", "objects",
               "warnings", "timings_ms", "model", "error", "round_trip_s", "startup_s", "motion")
 # khối kỹ năng của chuỗi gắp-thả (popup VLM) -> giai đoạn của expert gắp-thả; "home" do web UI nối sau khi thả
 PICK_PLACE_SKILLS = {"approach": ("pre-grasp",), "pick": ("descend", "close", "lift"), "transfer": ("transfer",),
@@ -931,14 +931,31 @@ class SimSession:
                 continue
             # detected: pose khối của perception (m, rad), là đích gắp khi lập kế hoạch theo kết quả này
             v.update(state="done", detected=item["reply"]["objects"], **self._vlm_review(item["reply"], v))
-            steps = ", ".join(f"{s['color']} -> {s['zone']}" for s in v["steps"])
-            self._note(f"VLM on {v['label']} ({item['round_trip_s']:.1f} s): {steps}")
+            if item["reply"]["vlm_image_png"]:  # ảnh VLM đã thấy (có số khối): gửi trình duyệt một lần như một khung
+                self._store("vlm", base64.b64decode(item["reply"]["vlm_image_png"]))
+            steps = ", ".join(f"#{s['object']} {s['color']} -> {s['zone']}" for s in v["steps"])
+            self._note(f"VLM on {v['label']} ({item['round_trip_s']:.1f} s): {v['status']} {steps}")
             for w in v["warnings"]:
                 self._note(f"VLM plan: {w}", "warn")
 
+    def _true_blocks(self, objects: list[dict]) -> dict[int, int]:
+        """Simulator block index of each perceived block (number -> index): the nearest block of the same colour,
+        however far (a perception error then shows as an error, and the dry run grasps where perception measured).
+        Privileged: for display, contact rules and success, never for the grasp pose."""
+        task = self.env.task
+        truth = self._object_positions()[:, :2]
+        out = {}
+        for o in objects:
+            d = np.linalg.norm(truth - np.asarray(o["position_m"][:2]), axis=1)
+            d[np.array([c != o["color"] for c in task.object_colors])] = np.inf
+            if np.isfinite(d.min()):
+                out[o["id"]] = int(d.argmin())
+        return out
+
     def _vlm_review(self, reply: dict, v: dict) -> dict:
-        """Plan steps and detected blocks of a VLM answer with the checks against the scene. Errors against the
-        simulator's true block poses are for display only; nothing here moves the robot."""
+        """Answer and detected blocks of a VLM reply with the checks against the scene, and what the rules read from
+        the same sentence on the same perception. Errors against the simulator's true block poses are for display
+        only; nothing here moves the robot."""
         env = self.env
         warnings = []
         same = (env is not None and v["episode"] == self.episode_id
@@ -947,76 +964,76 @@ class SimSession:
         if not same:
             warnings.append("the scene or the robot changed since the frame was taken")
         task = env.task if env is not None else None
-        colors = list(task.object_colors) if task is not None else []
         zones = list(self.cfg.scene.place_zones)
-        seen = [o["color"] for o in reply["objects"]]
+        detected = reply["objects"]
         for s in reply["steps"]:
-            if s["color"] not in colors:
-                warnings.append(f"no {s['color']} block in the scene")
-            elif s["color"] not in seen:
-                warnings.append(f"the {s['color']} block was not detected in the frame")
             if s["zone"] not in zones:
                 warnings.append(f"no {s['zone']} drop zone in the scene")
-        moved = [s["color"] for s in reply["steps"]]
-        if len(set(moved)) != len(moved):
-            warnings.append("the plan moves the same block twice")
-        # cách đọc theo luật (baseline giai đoạn A) của cùng câu, chỉ để so sánh; câu ngoài các dạng mẫu thì không có
-        profile = self.cfg.task.params.get("instruction", "") if self.cfg.task.name == "pick_place" else ""
-        try:
-            rule_steps = [{"color": c, "zone": z} for c, z in baseline_plan(v["instruction"], colors, zones, profile)]
-        except ConfigError:
-            rule_steps = None
-        if rule_steps is not None and rule_steps != reply["steps"]:
-            rule = ", ".join(f"{s['color']} -> {s['zone']}" for s in rule_steps)
-            warnings.append(f"the rule-based reading of the sentence is {rule}; the VLM answered differently")
-        if task is not None and len(seen) != task.n_objects:
-            warnings.append(f"perception found {len(seen)} of {task.n_objects} blocks")
+        if task is not None and len(detected) != task.n_objects:
+            warnings.append(f"perception found {len(detected)} of {task.n_objects} blocks")
+        # cách luật đọc cùng câu trên cùng kết quả perception, để so sánh; câu ngoài các mẫu thì luật không đọc được
+        rules = None
+        if task is not None:
+            positions = np.array([o["position_m"][:2] for o in detected]).reshape(-1, 2)
+            r = rule_reading(v["instruction"], [o["color"] for o in detected], positions, zones, task.facing)
+            if r is not None:
+                chosen = detected[r.index] if r.status == "ok" else None
+                rules = {"status": r.status, "steps": [{"object": chosen["id"], "color": chosen["color"],
+                                                         "zone": r.zone}] if chosen else []}
+        answer = {"status": reply["status"], "steps": reply["steps"]}
+        if rules is not None and rules != answer:
+            said = ", ".join(f"#{s['object']} {s['color']} -> {s['zone']}" for s in rules["steps"])
+            warnings.append(f"the rules read {rules['status']} {said}; the VLM answered differently")
+        truth = self._true_blocks(detected) if same else {}
         objects = []
-        for o in reply["objects"]:
+        for o in detected:
             x, y, z = o["position_m"]
             error_mm = None
-            if same and o["color"] in colors:  # cảnh giai đoạn A: mỗi màu một khối
-                truth = task.object_pose(colors.index(o["color"])).pos
-                error_mm = float(np.hypot(x - truth[0], y - truth[1]) * 1000.0)
-            objects.append({"color": o["color"], "x_mm": x * 1000.0, "y_mm": y * 1000.0, "z_mm": z * 1000.0,
-                            "yaw_deg": float(np.degrees(o["yaw_rad"])), "error_mm": error_mm})
-        return {"steps": reply["steps"], "rule_steps": rule_steps, "objects": objects, "warnings": warnings,
+            if o["id"] in truth:
+                true = task.object_pose(truth[o["id"]]).pos
+                error_mm = float(np.hypot(x - true[0], y - true[1]) * 1000.0)
+            objects.append({"id": o["id"], "color": o["color"], "x_mm": x * 1000.0, "y_mm": y * 1000.0,
+                            "z_mm": z * 1000.0, "yaw_deg": float(np.degrees(o["yaw_rad"])), "error_mm": error_mm})
+        return {**answer, "rules": rules, "objects": objects, "warnings": warnings,
                 "timings_ms": reply["timings_ms"], "model": reply["model"]}
 
     def _plan_vlm(self, args: dict) -> dict:
-        """Pick-and-place plan of the VLM answer ``id``: the block and drop zone the VLM chose, grasped where perception
-        measured it (not at the simulator's pose; the zone comes from the scene profile). Dry-run like the task plan and
-        executed with execute_plan. One-step plans only: there is no multi-step executor yet."""
+        """Pick-and-place plan of the VLM answer ``id``: the block (by the number perception gave it) and drop zone the
+        VLM chose, grasped where perception measured it (not at the simulator's pose; the zone comes from the scene
+        profile). Dry-run like the task plan and executed with execute_plan. One-step plans only."""
         v = self.vlm
         if v is None or v["state"] != "done" or args.get("id") != v["id"]:
             raise CommandError("no finished VLM answer with this id: run the VLM again")
         if self.cfg.task.name != "pick_place":
             raise CommandError("a VLM plan runs with the pick_place task only")
-        if len(v["steps"]) != 1:
-            raise CommandError(f"the VLM plan has {len(v['steps'])} steps; only one-step plans run (no multi-step "
-                               "executor yet)")
+        if v["status"] != "ok":
+            raise CommandError(f"the VLM answered {v['status']}: there is no block to move")
         step = v["steps"][0]
-        if step["color"] not in self.env.task.object_colors or step["zone"] not in self.cfg.scene.place_zones:
-            raise CommandError(f"no {step['color']} block or no {step['zone']} drop zone in the scene")
-        seen = [o for o in v["detected"] if o["color"] == step["color"]]
-        if len(seen) != 1:
-            raise CommandError(f"perception found {len(seen)} {step['color']} blocks in the frame; the plan needs one")
+        if step["zone"] not in self.cfg.scene.place_zones:
+            raise CommandError(f"no {step['zone']} drop zone in the scene")
+        chosen = next((o for o in v["detected"] if o["id"] == step["object"]), None)
+        if chosen is None:
+            raise CommandError(f"perception has no block #{step['object']}")
         # lần chạy thử và lần thực thi bắt đầu từ cảnh reset: khối phải nằm đúng chỗ reset đặt, lúc chụp lẫn bây giờ
         frame, now = np.asarray(v["blocks"]), self._object_positions()
         if frame.shape != self.reset_blocks.shape or max(np.abs(frame - self.reset_blocks).max(),
                                                          np.abs(now - self.reset_blocks).max()) > 1e-3:
             raise CommandError("the blocks are not where the scene reset put them (when the frame was taken or now): "
                                "reset the scene and run the VLM again")
+        # khối mô phỏng ứng với khối đã chọn: chỉ để task biết khối nào được gắp (luật tiếp xúc, chấm thành công)
+        index = self._true_blocks([chosen]).get(chosen["id"])
+        if index is None:
+            raise CommandError(f"no {chosen['color']} block in the scene for block #{chosen['id']}")
         previous = dict(self.episode_command)
-        command = {"color": step["color"], "drop_zone": step["zone"]}
+        command = {"target": index, "drop_zone": step["zone"]}
         try:
-            summary = self._plan_pick_place(command, (seen[0]["position_m"], seen[0]["yaw_rad"]))
+            summary = self._plan_pick_place(command, (chosen["position_m"], chosen["yaw_rad"]))
         except PlanFailed as e:
             v["motion"] = {"state": "failed", "error": str(e), "skill": e.skill}
             self._start_episode(self.seed, previous)  # lệnh của episode trở lại như trước khi thử kế hoạch VLM
             raise
         self.plan["vlm_id"] = v["id"]
-        target = next(o for o in v["objects"] if o["color"] == step["color"])
+        target = next(o for o in v["objects"] if o["id"] == step["object"])
         v["motion"] = {"state": "planned", "summary": summary, "target": {**target, "zone": step["zone"]}}
         return summary
 
@@ -1069,7 +1086,7 @@ class SimSession:
                 "planner": {"name": cfg.planner.name, "algorithm": cfg.planner.algorithm,
                             "params": planner_params(cfg)},
                 "task": {"name": task.name, "criteria": task.success_criteria(), "described": task.describe(),
-                         "examples": example_instructions(task.name, task.object_colors, zones),
+                         "examples": task.instruction_examples(),
                          "colors": list(task.object_colors), "zones": zones},
                 "rates": {"control_hz": cfg.controller.frequency_hz, "physics_hz": 1.0 / cfg.scene.physics.timestep_s,
                           "viewer_fps": self.web.viewer_fps, "camera_fps": self.web.camera_fps},

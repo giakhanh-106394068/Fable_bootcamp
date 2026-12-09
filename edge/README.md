@@ -17,8 +17,10 @@ xem `ARCHITECTURE.md` (mục 2, 5, 7, 11). Thư mục này được chép lên b
 edge/
 ├── README.md
 ├── server.py                service HTTP :8090 (`/health`, `/v1/plan`, `/v1/perceive`), stdlib + numpy + Pillow
-├── task_planner.py          prompt + JSON schema, gọi llama-server, kiểm tra plan (chỉ thư viện chuẩn)
+├── color_planner.py         prompt v5: VLM gọi khối theo màu khi mỗi khối một màu (chỉ thư viện chuẩn)
+├── task_planner.py          prompt v6: VLM trả số khối khi có màu lặp; gửi HTTP tới llama-server (chỉ thư viện chuẩn)
 ├── perception.py            RGB-D → vị trí, yaw, màu của khối trong hệ world (numpy)
+├── marks.py                 ảnh gửi VLM: xoay để robot ở cạnh dưới, vẽ số của từng khối (numpy)
 └── setup/
     ├── build_llama_cpp.sh   build llama-server + llama-mtmd-cli, ghi commit
     ├── download_models.sh   tải một VLM Q8_0 + mmproj (VLM=smolvlm hoặc lfm25), ghi SHA256
@@ -27,8 +29,8 @@ edge/
 ```
 
 Test trên PC (llama-server giả ở `tests/llama_stub.py`, không cần model): `tests/test_edge_task_planner.py`,
-`tests/test_edge_perception.py` (so với pose thật trong mô phỏng), `tests/test_edge_server.py`.
-Benchmark giai đoạn A chạy từ PC: `scripts/vlm_stage_a.py`, gọi thẳng llama-server.
+`tests/test_edge_perception.py` (so với pose thật trong mô phỏng), `tests/test_edge_marks.py`, `tests/test_edge_server.py`.
+Benchmark chạy từ PC: `scripts/vlm_benchmark.py`, gửi ảnh RGB-D tới `/v1/plan` của service như web UI.
 
 Trên board:
 
@@ -41,7 +43,8 @@ Trên board:
 
 ## Phase 1: cài trên board
 
-1. Từ PC, ở repo root, chép thư mục lên board (thay `<ip>`):
+1. Từ PC, ở repo root, chép thư mục lên board (thay `<ip>`). PC không có `adb` thì dùng bản đi kèm Arduino App Lab:
+   `~/.arduino15/packages/arduino/tools/adb/32.0.0/adb` (`adb push`, `adb shell`, `adb forward` như bên dưới).
 
    ```bash
    ssh arduino@<ip> 'mkdir -p ~/edge_vlm'
@@ -96,11 +99,13 @@ Trên board:
        bash ~/edge_vlm/edge/setup/run_server.sh
    ```
 
-6. Benchmark giai đoạn A từ PC, khi `adb forward tcp:8080 tcp:8080` hoặc tunnel đang mở: ở repo root, chạy
-   `python scripts/vlm_stage_a.py`. Muốn so với lần chạy trên PC thì đặt `"dataset"` trong `SETTINGS` của script là
-   thư mục `dataset/` của lần chạy đó, để dùng đúng ảnh và câu lệnh cũ. `summary.json` tự ghi file model và bản build
-   llama.cpp (lấy từ `/props`); chép thêm `~/edge_vlm/llama_cpp_commit.txt` và `~/edge_vlm/models/SHA256SUMS` vào
-   thư mục kết quả. RAM đo bằng `free -h` hoặc `htop` trên board trong lúc chạy.
+6. Benchmark từ PC, khi service edge (bước 7) đang chạy và cổng đã forward (`adb forward tcp:8091 tcp:8090`, thêm
+   `adb forward tcp:8081 tcp:8080` để đọc `/props`): ở repo root, đặt trong `SETTINGS` của `scripts/vlm_benchmark.py`
+   `"service": "http://127.0.0.1:8091"`, `"autostart": False`, `"llama_props": "http://127.0.0.1:8081/props"`, rồi chạy
+   `python scripts/vlm_benchmark.py`. Muốn so với lần chạy trên PC thì đặt `"dataset"` là thư mục `dataset/` của lần
+   chạy đó, để dùng đúng ảnh và câu lệnh cũ. `summary.json` tự ghi file model và bản build llama.cpp (lấy từ
+   `/props`); chép thêm `~/edge_vlm/llama_cpp_commit.txt` và `~/edge_vlm/models/SHA256SUMS` vào thư mục kết quả. RAM
+   đo bằng `free -h` hoặc `htop` trên board trong lúc chạy.
 
 7. Chạy service edge (cần llama-server đang chạy ở bước 5):
 
@@ -129,7 +134,20 @@ Trên board:
 
 ## Trạng thái
 
-**Chưa chạy gì trên board.** Mọi số đo của board (latency, RAM, tokens/s, nhiệt độ) chưa có.
+**Đã chạy trên board (09/12/2026), giai đoạn A.** Arduino UNO Q 4 GB, Debian 13 (trixie), Python 3.13.5, CPU không có
+`asimddp`; kết nối qua cáp USB với `adb` của Arduino App Lab. Số đo đầy đủ: `ARCHITECTURE.md` mục 8, "Kết quả trên
+Arduino UNO Q".
+
+- Bước 2: các gói `apt` cài được; numpy 2.2.4 và Pillow 11.1.0 từ Debian. `apt` nâng `libc` theo `build-essential`,
+  `needrestart` hỏi khởi động lại service: giữ lựa chọn mặc định là đủ, không cần reboot.
+- Bước 3: `build_llama_cpp.sh` build được commit `5e070c0` (như PC) trong 2871 s với `JOBS=2`. Model chép từ PC bằng
+  `adb push` thay vì tải lại; SHA256 trùng bản của PC. Thư mục `~/edge_vlm` nằm ở `/home/arduino` (phân vùng riêng,
+  18 GB); phân vùng `/` chỉ còn khoảng 1,3 GB sau khi cài gói.
+- Bước 4: chạy được cả hai model. 4 thread nhanh nhất: LFM2.5-VL 14,4 s, SmolVLM 48,1 s (gồm nạp model và 128 token).
+- Bước 5 và 7: llama-server (LFM2.5-VL, `THREADS=4`) và `python3 -m edge.server` chạy tay; PC gọi qua
+  `adb forward tcp:8091 tcp:8090`. Benchmark giai đoạn A qua service: đúng 40/40 câu có khối trên bàn, cả vòng p50
+  9,6 s. Web UI chế độ "Arduino UNO Q" chạy đầu-cuối (VLM → lập kế hoạch → thực thi thành công).
+- Bước 8 (systemd) chưa thử trên board.
 
 Đã chạy trên PC x86 (Ubuntu, conda env `humanoid`, `EDGE_ROOT=~/edge_vlm_pc`), chỉ để kiểm code và độ chính xác:
 
@@ -143,5 +161,5 @@ Trên board:
   - LFM2.5-VL nạp được, nhưng không dùng lại được KV cache (ARCHITECTURE.md mục 8).
 - `server.py` trước llama-server thật: `/v1/plan` và `/v1/perceive` trả kết quả đúng định dạng. Số đo xem
   `ARCHITECTURE.md` mục 7–9.
-- Test PC: `tests/test_edge_*.py` và `tests/test_task_plan.py` pass (31 test).
-- `edge-vlm.service` chưa được thử (PC không chạy unit này).
+- Test PC: `tests/test_edge_*.py`, `tests/test_task_plan.py` và `tests/test_referring.py` pass (50 test, 08/12/2026).
+- `edge-vlm.service` chưa được thử (PC không chạy unit này; trên board cũng chưa).

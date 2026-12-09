@@ -18,9 +18,10 @@ class Task:
         raise NotImplementedError
 
     def reset(self, rng: np.random.Generator, *, instruction: str | None = None,
-              color: str | None = None, drop_zone: str | None = None, layout: list[dict] | None = None) -> None:
+              color: str | None = None, drop_zone: str | None = None, layout: list[dict] | None = None,
+              target: int | None = None) -> None:
         """New episode; ``layout`` (one {color, x_m, y_m, yaw_rad} per block, base frame) replaces the random
-        placement drawn from ``rng``."""
+        placement drawn from ``rng``; ``target`` selects the block by index."""
         raise NotImplementedError
 
     def instruction(self) -> str:

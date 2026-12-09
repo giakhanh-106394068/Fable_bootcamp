@@ -6,11 +6,18 @@ Environment: EDGE_HOST (127.0.0.1), EDGE_PORT (8090), EDGE_LLAMA_URL (http://127
 (120), EDGE_MAX_TOKENS (128).
 
 GET /health; POST /v1/plan (perception + task plan) and POST /v1/perceive (perception only) take multipart/form-data
-with the parts rgb (PNG), depth (16-bit PNG on the same pixel grid) and meta (JSON, api_version "0"). One request runs
+with the parts rgb (PNG), depth (16-bit PNG on the same pixel grid) and meta (JSON, api_version "1"). One request runs
 at a time; another one meanwhile gets 503 instead of waiting in a queue.
+
+api_version "1": every detected block gets a number (``id``, 1.. in detection order) and the plan names blocks by
+number, with a status (ok | ambiguous | infeasible). When every block has its own colour (stage A), the VLM sees the
+unmarked image and names the block by colour (prompt v5, edge/color_planner.py), which the service maps to the
+block's number; otherwise /v1/plan draws the numbers on the image (edge/marks.py) and the VLM answers with a number
+(prompt v6, edge/task_planner.py).
 """
 from __future__ import annotations
 
+import base64
 import io
 import json
 import logging
@@ -25,10 +32,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 from PIL import Image
 
+from edge import color_planner as cp
 from edge import task_planner as tp
+from edge.marks import upright_turns, vlm_image
 from edge.perception import CameraModel, detect_blocks
 
-API_VERSION = "0"
+API_VERSION = "1"
 MAX_BODY_BYTES = 16 * 1024 * 1024
 log = logging.getLogger("edge")
 
@@ -148,14 +157,29 @@ def read_images(parts: dict[str, bytes], width: int, height: int) -> tuple[np.nd
 
 
 def perceive(rgb: np.ndarray, depth: np.ndarray, meta: dict) -> list[dict]:
+    """Detected blocks numbered 1.. in detection order (largest blob first); ``pixel_uv`` is the top face's centre in
+    the request's image (column, row)."""
     cam, scene = meta["camera"], meta["scene"]
     model = CameraModel(cam["fx"], cam["fy"], cam["cx"], cam["cy"], cam["depth_unit_m"],
                         np.asarray(cam["world_T_cam"], dtype=np.float64))
     found = detect_blocks(rgb, depth, model, colors=scene["colors"], block_size_m=scene["block_size_m"],
                           surface_z_m=scene["surface_z_m"])
-    return [{"color": d.color, "position_m": [float(v) for v in d.position_m], "yaw_rad": d.yaw_rad,
-             "pixels": d.pixels, "top_pixels": d.top_pixels, "extent_m": [float(v) for v in d.extent_m],
-             "color_share": d.color_share} for d in found]
+    return [{"id": i, "color": d.color, "position_m": [float(v) for v in d.position_m], "yaw_rad": d.yaw_rad,
+             "pixel_uv": [float(v) for v in d.pixel_uv], "pixels": d.pixels, "top_pixels": d.top_pixels,
+             "extent_m": [float(v) for v in d.extent_m], "color_share": d.color_share}
+            for i, d in enumerate(found, start=1)]
+
+
+def marked_png(rgb: np.ndarray, objects: list[dict], meta: dict) -> bytes:
+    """PNG of the image the VLM sees: turned so that the robot is at the bottom, each block's number drawn on it."""
+    try:
+        turns = upright_turns(np.asarray(meta["camera"]["world_T_cam"]), meta["scene"]["surface_z_m"])
+    except ValueError as e:
+        raise RequestError(400, f"camera.world_T_cam: {e}") from None
+    image = vlm_image(rgb, [(o["id"], np.asarray(o["pixel_uv"])) for o in objects], turns)
+    out = io.BytesIO()
+    Image.fromarray(image).save(out, format="PNG")
+    return out.getvalue()
 
 
 class EdgeHandler(BaseHTTPRequestHandler):
@@ -181,8 +205,9 @@ class EdgeHandler(BaseHTTPRequestHandler):
         except tp.EdgeError as e:
             self._reply(503, {"status": "unavailable", "detail": f"llama-server: {e}", "api_version": API_VERSION})
             return
+        # v5 khi mỗi khối một màu, v6 khi có màu lặp; mỗi reply của /v1/plan ghi prompt đã dùng
         self._reply(200, {"status": "ok", "busy": self.server.busy.locked(), "api_version": API_VERSION,
-                          "prompt_version": tp.PROMPT_VERSION})
+                          "prompt_version": f"{cp.PROMPT_VERSION}/{tp.PROMPT_VERSION}"})
 
     def do_POST(self) -> None:
         if self.path not in ("/v1/plan", "/v1/perceive"):
@@ -212,20 +237,43 @@ class EdgeHandler(BaseHTTPRequestHandler):
             reply = {"api_version": API_VERSION, "request_id": request_id, "frame": "world", "objects": objects,
                      "timings_ms": {"decode": (t1 - t0) * 1000, "perception": (t2 - t1) * 1000}}
             if self.path == "/v1/plan":
-                scene = meta["scene"]
+                if not objects:  # VLM chọn khối theo số perception đánh: không có khối thì không có gì để chọn
+                    raise RequestError(422, "perception found no block in the frame; nothing to plan with")
+                colors = [o["color"] for o in objects]
+                # mỗi khối một màu đã biết: màu là định danh, VLM gọi khối theo màu trên ảnh gốc (v5); có màu lặp
+                # hoặc "unknown" thì phải phân biệt theo số vẽ trên ảnh (v6)
+                by_color = "unknown" not in colors and len(set(colors)) == len(colors)
+                image = parts["rgb"] if by_color else marked_png(rgb, objects, meta)
+                reply["timings_ms"]["vlm_image"] = (time.perf_counter() - t2) * 1000
+                reply["vlm_image_png"] = base64.b64encode(image).decode("ascii")
+                zones, limits = meta["scene"]["zones"], {"timeout_s": self.server.vlm_timeout_s,
+                                                         "max_tokens": self.server.max_tokens}
                 try:
-                    result = tp.request_plan(self.server.llama_url, parts["rgb"], meta["instruction"], scene["colors"],
-                                             scene["zones"], timeout_s=self.server.vlm_timeout_s,
-                                             max_tokens=self.server.max_tokens)
+                    if by_color:  # màu theo thứ tự của cảnh, chỉ các màu perception thấy: câu trả lời luôn có khối
+                        result = cp.request_plan(self.server.llama_url, image, meta["instruction"],
+                                                 [c for c in meta["scene"]["colors"] if c in colors], zones, **limits)
+                    else:
+                        result = tp.request_plan(self.server.llama_url, image, meta["instruction"],
+                                                 [(o["id"], o["color"]) for o in objects], zones, **limits)
                 except tp.EdgeTimeout as e:
                     raise RequestError(504, f"llama-server: {e}") from None
                 except tp.EdgeError as e:
                     raise RequestError(502, f"llama-server: {e}") from None
                 reply["timings_ms"].update(vlm=result.wall_s * 1000, vlm_server=result.timings)
-                reply["model"] = {"prompt_version": tp.PROMPT_VERSION, "usage": result.usage}
+                reply["model"] = {"prompt_version": cp.PROMPT_VERSION if by_color else tp.PROMPT_VERSION,
+                                  "usage": result.usage}
                 if result.steps is None:
                     raise RequestError(422, f"the VLM gave no valid plan: {result.error}; output {result.content!r}")
-                reply["plan"] = {"steps": [{"color": c, "zone": z} for c, z in result.steps]}
+                if by_color:
+                    # schema v5 giữ nguyên bản đã đo (1..số màu bước); chỉ chạy câu một bước như v6
+                    if len(result.steps) != 1:
+                        raise RequestError(422, f"the VLM gave {len(result.steps)} steps; only one-step plans run")
+                    number = {o["color"]: o["id"] for o in objects}
+                    reply["plan"] = {"status": "ok",
+                                     "steps": [{"object": number[c], "zone": z} for c, z in result.steps]}
+                else:
+                    reply["plan"] = {"status": result.status,
+                                     "steps": [{"object": n, "zone": z} for n, z in result.steps]}
             reply["timings_ms"]["total"] = (time.perf_counter() - t0) * 1000
             self._reply(200, reply)
         except RequestError as e:
