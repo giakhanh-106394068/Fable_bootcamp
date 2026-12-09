@@ -45,7 +45,7 @@ TASK_TARGET_RGBA = (1.0, 1.0, 1.0, 0.9)  # trắng: khác màu trục và đư�
 # nơi chạy VLM -> (tên hiển thị, trường URL của service edge trong WebUIProfile)
 VLM_BACKENDS = {"laptop": ("laptop", "vlm_laptop_url"), "uno_q": ("Arduino UNO Q", "vlm_board_url")}
 VLM_PUBLIC = ("id", "state", "phase", "backend", "label", "url", "instruction", "status", "steps", "rules", "objects",
-              "warnings", "timings_ms", "model", "error", "round_trip_s", "startup_s", "motion")
+              "warnings", "timings_ms", "model", "error", "round_trip_s", "startup_s", "motion", "run")
 # khối kỹ năng của chuỗi gắp-thả (popup VLM) -> giai đoạn của expert gắp-thả; "home" do web UI nối sau khi thả
 PICK_PLACE_SKILLS = {"approach": ("pre-grasp",), "pick": ("descend", "close", "lift"), "transfer": ("transfer",),
                      "place": ("lower", "open", "retreat"), "home": ("home",)}
@@ -641,6 +641,8 @@ class SimSession:
             self._end_plan_run("stopped", "STOP")
             env.robot.stop()
             s.resync()
+            if self.vlm is not None and self.vlm["run"]:  # câu trả lời VLM đang chờ chỉ còn được hiện, không chạy
+                self.vlm["run"] = False
             self._set_state("ready", "STOP: motion dropped, holding the measured joints", "warn")
         action = None
         if self.motion:
@@ -872,6 +874,11 @@ class SimSession:
         text = text.strip()
         if not text.isascii():
             raise CommandError("the VLM takes English sentences only")
+        run = args.get("run", False)
+        if not isinstance(run, bool):
+            raise CommandError("run must be true or false")
+        if run and self.cfg.task.name != "pick_place":
+            raise CommandError("running the VLM answer needs the pick_place task")
         if self.vlm is not None and self.vlm["state"] == "running":
             raise CommandError("a VLM request is already running; wait for its answer")
         label, field = VLM_BACKENDS[backend]
@@ -883,12 +890,12 @@ class SimSession:
             raise CommandError(str(e)) from None
         self.vlm = {"id": self.vlm_count, "state": "running", "phase": "request", "backend": backend, "label": label,
                     "url": url, "instruction": text, "started": time.perf_counter(), "episode": self.episode_id,
-                    "q": self.env.robot.read_state().q.copy(), "blocks": self._object_positions()}
+                    "q": self.env.robot.read_state().q.copy(), "blocks": self._object_positions(), "run": run}
         # request vài giây: worker riêng gửi đi, không chạm Environment; thread này tiếp tục mô phỏng
         threading.Thread(target=self._vlm_worker, args=(self.vlm_count, backend, url, parts),
                          name=f"vlm-{self.vlm_count}", daemon=True).start()
-        self._note(f"VLM on {label} ({url}): {text}")
-        return {"id": self.vlm_count, "backend": backend, "url": url}
+        self._note(f"VLM on {label} ({url}): {text}" + (" (then plan and execute)" if run else ""))
+        return {"id": self.vlm_count, "backend": backend, "url": url, "run": run}
 
     def _vlm_worker(self, vlm_id: int, backend: str, url: str, parts: dict) -> None:
         """One VLM call (worker thread): start the laptop service if needed, then the HTTP request. Progress and the
@@ -926,7 +933,7 @@ class SimSession:
                 continue
             v.update(phase=None, round_trip_s=item["round_trip_s"], startup_s=item["startup_s"])
             if item["error"] is not None:
-                v.update(state="error", error=item["error"])
+                v.update(state="error", error=item["error"], run=False)
                 self._note(f"VLM on {v['label']}: {item['error']}", "error")
                 continue
             # detected: pose khối của perception (m, rad), là đích gắp khi lập kế hoạch theo kết quả này
@@ -937,6 +944,20 @@ class SimSession:
             self._note(f"VLM on {v['label']} ({item['round_trip_s']:.1f} s): {v['status']} {steps}")
             for w in v["warnings"]:
                 self._note(f"VLM plan: {w}", "warn")
+            if v["run"]:
+                v["run"] = False
+                self._queue_run(v["id"])
+
+    def _queue_run(self, vlm_id: int) -> None:
+        """Run a VLM answer (owner thread): queue plan_vlm and, once that plan is made, execute_plan, the same commands
+        as the popup's two buttons, so the busy, scene, dry-run, validator and STOP checks all apply."""
+        def execute(planned: concurrent.futures.Future) -> None:
+            if planned.exception() is None:  # lập kế hoạch thất bại thì lỗi đã được ghi; không thực thi gì
+                self.commands.put(Command("execute_plan", {"vlm_id": vlm_id}, concurrent.futures.Future()))
+
+        planned: concurrent.futures.Future = concurrent.futures.Future()
+        planned.add_done_callback(execute)
+        self.commands.put(Command("plan_vlm", {"id": vlm_id}, planned))
 
     def _true_blocks(self, objects: list[dict]) -> dict[int, int]:
         """Simulator block index of each perceived block (number -> index): the nearest block of the same colour,
@@ -1026,11 +1047,17 @@ class SimSession:
             raise CommandError(f"no {chosen['color']} block in the scene for block #{chosen['id']}")
         previous = dict(self.episode_command)
         command = {"target": index, "drop_zone": step["zone"]}
+        # popup hiện tiến độ chạy thử theo trạng thái này, kể cả khi server tự lập kế hoạch (Chạy luôn)
+        v["motion"] = {"state": "planning"}
         try:
             summary = self._plan_pick_place(command, (chosen["position_m"], chosen["yaw_rad"]))
         except PlanFailed as e:
             v["motion"] = {"state": "failed", "error": str(e), "skill": e.skill}
             self._start_episode(self.seed, previous)  # lệnh của episode trở lại như trước khi thử kế hoạch VLM
+            raise
+        except Exception:  # lỗi lập trình: _run_commands ghi traceback; popup không treo ở "đang chạy thử"
+            v["motion"] = {"state": "failed", "error": "internal error while planning; see the server log",
+                           "skill": None}
             raise
         self.plan["vlm_id"] = v["id"]
         target = next(o for o in v["objects"] if o["id"] == step["object"])

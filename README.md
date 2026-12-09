@@ -88,9 +88,11 @@ Khối 2–6 chạy trên PC. **Lập kế hoạch chuyển động** cho expert
 thật; tâm ô lấy từ cấu hình cảnh. **Thực thi** cho robot chạy đúng chuỗi action đã chạy thử, từng action qua validator,
 từng khối chuyển từ đang thực thi sang xong; DỪNG/Esc hủy. Sau cùng mô phỏng chấm kết quả. Chỉ chạy plan một bước.
 
-Robot không tự chạy: phải bấm **Lập kế hoạch** rồi **Thực thi** trong popup. Lập kế hoạch cần các khối còn nằm đúng chỗ
-reset đặt, cả lúc chụp lẫn lúc bấm; muốn chạy lại sau khi thực thi thì Reset cảnh rồi chạy VLM lại. **Xem kết quả**
-mở lại popup. Địa chỉ đặt trong `configs/webui.yaml`.
+**Chạy VLM** chỉ hiện kết quả: robot chạy khi bấm **Lập kế hoạch** rồi **Thực thi** trong popup. **Chạy luôn** làm cả
+hai bước ngay khi có kết quả (cùng các kiểm tra, chạy thử trước, mọi action qua validator); bấm DỪNG/Esc trước khi có
+kết quả thì kết quả chỉ được hiện. Lập kế hoạch cần các khối còn nằm đúng chỗ reset đặt, cả lúc chụp lẫn lúc bấm;
+muốn chạy lại sau khi thực thi thì Reset cảnh rồi chạy VLM lại. **Xem kết quả** mở lại popup. Địa chỉ đặt trong
+`configs/webui.yaml`.
 
 - **laptop** (`vlm_laptop_url`, `http://127.0.0.1:8090`): cần build llama.cpp và tải model một lần theo
   `edge/README.md`, với `EDGE_ROOT=~/edge_vlm_pc`. Sau đó không cần mở thêm terminal.

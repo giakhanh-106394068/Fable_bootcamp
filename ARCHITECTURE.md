@@ -304,7 +304,7 @@ Executor chạy lần lượt từng bước:
 | Dữ liệu huấn luyện + notebook | `scripts/vlm_training_data.py`, `notebooks/train_vlm_planner.ipynb` | **Đã có**: ảnh và prompt dựng bằng chính code của service; LoRA trên Colab, xuất GGUF Q8_0 (mục 11) |
 | HTTP client của PC | `src/fable_robot/runtime/edge_client.py` | **Đã có**: stdlib `urllib` + numpy + Pillow; mọi lỗi (không kết nối, timeout, HTTP 4xx/5xx, reply sai dạng) thành `EdgeClientError` |
 | Gọi VLM từ web UI | `webui/session.py` (`vlm_plan`), `static/app.js` (popup) | **Đã có**: chọn laptop hoặc UNO Q; worker gửi request, mô phỏng vẫn chạy; popup hiện câu trả lời VLM và chuỗi khối kỹ năng sinh từ nó: phát hiện vật → tiếp cận vật (motion plan) → gắp vật → tới điểm thả (motion plan) → thả vật → về home |
-| Chạy plan một bước từ web UI | `webui/session.py` (`plan_vlm`, `execute_plan`), `tasks/blocks.py` (`PerceivedTarget`) | **Đã có**: người dùng bấm Lập kế hoạch rồi Thực thi. Khối và ô theo VLM; đích gắp là pose perception, tâm ô từ config; expert chạy thử cả chuỗi trong mô phỏng, rồi thực thi đúng chuỗi action đó qua validator. Mỗi stage của expert thuộc một khối kỹ năng (`PICK_PLACE_SKILLS`); telemetry báo khối đang lập kế hoạch/thực thi và khối gây lỗi. Chỉ từ cảnh vừa reset (khối còn ở chỗ reset đặt) |
+| Chạy plan một bước từ web UI | `webui/session.py` (`plan_vlm`, `execute_plan`), `tasks/blocks.py` (`PerceivedTarget`) | **Đã có**: người dùng bấm Lập kế hoạch rồi Thực thi, hoặc **Chạy luôn** (`vlm_plan` với `run`: server xếp `plan_vlm` rồi `execute_plan` khi có kết quả; DỪNG trước đó thì chỉ hiện). Khối và ô theo VLM; đích gắp là pose perception, tâm ô từ config; expert chạy thử cả chuỗi trong mô phỏng, rồi thực thi đúng chuỗi action đó qua validator. Mỗi stage của expert thuộc một khối kỹ năng (`PICK_PLACE_SKILLS`); telemetry báo khối đang lập kế hoạch/thực thi và khối gây lỗi. Chỉ từ cảnh vừa reset (khối còn ở chỗ reset đặt) |
 | Tự khởi động service trên laptop | `src/fable_robot/runtime/edge_local.py` | **Đã có**: llama-server + service edge là tiến trình con của web UI, log trong thư mục run |
 | Kiểm tra plan với cảnh và `objects` | `_vlm_review` trong `webui/session.py` | Một phần, chỉ để hiển thị: ô có trong cảnh, perception thấy đủ khối, cảnh đổi từ lúc chụp, so với cách luật đọc cùng câu trên cùng perception (`rule_reading`). Executor sẽ cần bản dùng chung, ví dụ trong `tasks/plan.py` |
 | Executor nhiều bước | `src/fable_robot/runtime/executor.py` (đề xuất) | Chưa có. Bên trên vòng episode hiện có |
@@ -551,8 +551,9 @@ hợp cần làm mục 1–3 ở trên, và chốt cách xử lý mục 4.
   `edge/server.py`, cùng API, chỉ khác URL.
 - **Popup VLM là chuỗi khối kỹ năng và điều khiển được robot** (người dùng yêu cầu, 08/12/2026; thay cho "chỉ hiển
   thị"): kết quả VLM sinh chuỗi phát hiện vật → tiếp cận vật (motion plan) → gắp vật → tới điểm thả (motion plan) →
-  thả vật → về home, mỗi khối có trạng thái và số liệu riêng. Người dùng bấm Lập kế hoạch rồi Thực thi, robot không
-  tự chạy. Chỉ plan một bước; đích gắp lấy từ perception, tâm ô thả từ config; mọi action vẫn qua `SafetyValidator`.
+  thả vật → về home, mỗi khối có trạng thái và số liệu riêng. Người dùng bấm Lập kế hoạch rồi Thực thi; nút **Chạy
+  luôn** (người dùng yêu cầu, 09/12/2026) làm hai bước đó ngay khi có kết quả, qua đúng các lệnh và kiểm tra ấy, và bị
+  hủy nếu bấm DỪNG trước khi có kết quả. Chỉ plan một bước; đích gắp lấy từ perception, tâm ô thả từ config; mọi action vẫn qua `SafetyValidator`.
 - **Khung mỗi khối một màu dùng prompt v5** (người dùng chọn, 09/12/2026, chỉ test giai đoạn A): service gửi ảnh gốc,
   VLM gọi khối theo màu, service đổi ra số khối; khung có màu lặp vẫn dùng v6. Lý do: trên board, v5 đúng 40/40 câu
   có khối trên bàn, v6 23/40 (mục 8). Adapter LoRA (bên dưới) được huấn luyện với prompt v6, cả trên cảnh khác màu:

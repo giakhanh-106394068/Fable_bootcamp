@@ -543,6 +543,45 @@ def test_a_vlm_answer_is_planned_and_executed_as_a_pick_and_place(make_session, 
         run(s, "plan_vlm", {"id": v["id"]})
 
 
+def test_run_now_plans_and_executes_the_vlm_answer_unless_stop_came_first(make_session, edge_service):
+    from llama_stub import perfect
+
+    llama, edge_url = edge_service
+    s = make_session(task="pick_place", planner="bidirectional_rrt", webui={"vlm_laptop_url": edge_url})
+    task = s.env.task
+    color = next(c for c in task.object_colors if c != task.color)
+    zone = next(z for z in s.cfg.scene.place_zones if z != task.command.drop_zone)
+    sentence = f"Pick up the {color} block and place it in the {zone} zone"
+    with pytest.raises(CommandError, match="run must be true or false"):
+        run(s, "vlm_plan", {"backend": "laptop", "instruction": sentence, "run": "yes"})
+
+    # DỪNG trong lúc chờ VLM: câu trả lời về sau chỉ được hiện, không lập kế hoạch, robot không chạy
+    gate = threading.Event()
+    llama.answer = lambda *a: perfect(*a) if gate.wait(10) else "timeout"
+    assert run(s, "vlm_plan", {"backend": "laptop", "instruction": sentence, "run": True})["run"]
+    assert s._telemetry()["vlm"]["run"]
+    s.request_stop()
+    settle(s, 2)
+    gate.set()
+    v = finish_vlm(s)
+    assert v["state"] == "done" and v["status"] == "ok" and not v["run"] and "motion" not in v
+    settle(s, 2)
+    assert s.plan is None and not s.motion
+
+    # Chạy luôn: câu trả lời về thì server tự lập kế hoạch rồi thực thi, như hai nút của popup
+    run(s, "vlm_plan", {"backend": "laptop", "instruction": sentence, "run": True})
+    v = finish_vlm(s)
+    assert v["state"] == "done" and not v["run"] and v["motion"]["state"] == "planned"
+    assert s.plan["vlm_id"] == v["id"] and s.plan["executed"] and s.motion
+    assert (task.color, task.command.drop_zone) == (color, zone)
+    while s.motion:
+        s.tick()
+    assert s._telemetry()["plan"]["run"]["end"] == "done"
+    settle(s, 40)
+    assert task.evaluate()["success"] and s.env.collision_events == 0
+    assert not [k for k in s.safety.stats if k.startswith("rejected")]
+
+
 def test_a_vlm_plan_grasps_where_perception_saw_the_block_and_needs_a_block(make_session, edge_service):
     llama, edge_url = edge_service
     s = make_session(task="pick_place", planner="bidirectional_rrt", webui={"vlm_laptop_url": edge_url})

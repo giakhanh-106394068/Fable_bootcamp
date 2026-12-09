@@ -20,8 +20,10 @@ bên trái là vòng điều khiển: action đã qua validator quay về lái r
 
 ## Luồng một lệnh
 
-Mỗi lệnh là một request `POST /v1/plan`: PC gửi ảnh và câu lệnh, board trả vị trí các khối và lựa chọn của VLM. Robot
-không chạy cho tới khi người dùng bấm **Lập kế hoạch** rồi **Thực thi** trong popup.
+Mỗi lệnh là một request `POST /v1/plan`: PC gửi ảnh và câu lệnh, board trả vị trí các khối và lựa chọn của VLM. Với
+**Chạy VLM**, robot chỉ chạy khi người dùng bấm **Lập kế hoạch** rồi **Thực thi** trong popup; **Chạy luôn** tự làm hai
+bước đó (8 và 9 trong hình) ngay khi có kết quả, qua đúng các lệnh và kiểm tra ấy. Bấm DỪNG/Esc trước khi có kết quả
+thì kết quả chỉ được hiện.
 
 ![Luồng một lệnh: 9 bước trên 2 máy](images/luong_mot_lenh.svg)
 

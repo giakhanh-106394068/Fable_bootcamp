@@ -52,8 +52,7 @@
     <section>
       <h2>Nhiệm vụ</h2>
       <div class="row">
-        <input id="task-text" list="task-examples" placeholder="Câu lệnh, ví dụ: Pick up the red block and place it in the blue zone">
-        <datalist id="task-examples"></datalist>
+        <input id="task-text" autocomplete="off" placeholder="Câu lệnh, ví dụ: Pick up the red block and place it in the blue zone">
         <button id="task-apply">Áp dụng lệnh</button>
       </div>
       <div id="task-info" class="kv"></div>
@@ -61,6 +60,7 @@
       <div class="row">
         <label>Chạy trên <select id="vlm-backend"></select></label>
         <button id="vlm-run" class="primary">Chạy VLM</button>
+        <button id="vlm-go" title="Chạy VLM, rồi tự lập kế hoạch và thực thi; DỪNG/Esc hủy">Chạy luôn</button>
         <button id="vlm-show">Xem kết quả</button>
         <span id="vlm-status" class="muted"></span>
       </div>

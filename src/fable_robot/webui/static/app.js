@@ -149,9 +149,6 @@ function build(info) {
   }
   $("cfg-seed").value = sel.seed ?? 0;
   if (info.robot) $("robot-name").textContent = `${info.robot.name} + ${info.robot.gripper}`;
-  if (info.task) {
-    $("task-examples").replaceChildren(...info.task.examples.map((s) => Object.assign(el("option"), {value: s})));
-  }
   if (info.planner) {
     const p = info.planner.params;
     for (const k of PLANNER_KEYS) $("pp-" + k).value = p[k];
@@ -290,10 +287,12 @@ function renderPlan(plan) {
 function renderVlm(v, busy) {
   const running = !!v && v.state === "running";
   $("vlm-run").disabled = busy || running;
+  $("vlm-go").disabled = busy || running;
   $("vlm-show").disabled = !v || running;
   let status = "";
   if (running && v.phase === "starting") status = `đang khởi động VLM trên ${v.label} (nạp model)… ${fmt(v.elapsed_s, 1)} s`;
-  else if (running) status = `đang chạy trên ${v.label}… ${fmt(v.elapsed_s, 1)} s`;
+  else if (running) status = `đang chạy trên ${v.label}… ${fmt(v.elapsed_s, 1)} s` +
+    (v.run ? "; xong sẽ tự lập kế hoạch và thực thi" : "");
   else if (v && v.state === "done") status = `lần ${v.id}: ${v.status === "ok" ? "1 nhiệm vụ" : v.status}, ` +
     `${fmt(v.round_trip_s, 1)} s`;
   else if (v && v.state === "error") status = `lần ${v.id}: lỗi`;
@@ -442,6 +441,22 @@ function details(title, ...body) {
   return box;
 }
 
+// Chạy VLM với câu trong ô Nhiệm vụ (ô trống: câu lệnh của cảnh). runAfter: server tự lập kế hoạch rồi thực thi
+// ngay khi có kết quả, như hai nút của popup; DỪNG/Esc trước khi có kết quả thì chỉ hiện kết quả.
+async function sendVlm(runAfter) {
+  const text = $("task-text").value.trim() || (UI.tele && UI.tele.task ? UI.tele.task.instruction : "");
+  const select = $("vlm-backend");
+  const label = select.selectedOptions.length ? select.selectedOptions[0].textContent : select.value;
+  try {
+    const result = await api("vlm_plan", {backend: select.value, instruction: text, run: runAfter});
+    UI.vlmPending = result.id;
+    toast(`Đã gửi ảnh eih + câu lệnh tới ${label}; đang chờ VLM` +
+      (runAfter ? ", rồi tự lập kế hoạch và thực thi…" : "…"));
+  } catch (e) {
+    // lỗi đã hiện trong toast và trong nhật ký của server
+  }
+}
+
 async function planVlm(id) {
   UI.vlmPlanning = true;
   if (UI.tele && UI.tele.vlm) renderVlmChain(UI.tele.vlm, UI.tele);
@@ -464,8 +479,9 @@ function skillStates(v, t, plan) {
   const upTo = (current, here) => MOTION_SKILLS.forEach((k, i) => {
     states[k] = i < current ? "passed" : i === current ? here : "wait";
   });
-  if (UI.vlmPlanning) upTo(Math.max(0, MOTION_SKILLS.indexOf(t.planning_skill)), "planning");
-  else if (m && m.state === "failed") upTo(Math.max(0, MOTION_SKILLS.indexOf(m.skill)), "bad");
+  if (UI.vlmPlanning || (m && m.state === "planning")) {
+    upTo(Math.max(0, MOTION_SKILLS.indexOf(t.planning_skill)), "planning");
+  } else if (m && m.state === "failed") upTo(Math.max(0, MOTION_SKILLS.indexOf(m.skill)), "bad");
   else if (m && m.state === "planned" && plan) {
     const progress = plan.run;
     for (const b of plan.skills) {
@@ -555,7 +571,7 @@ function renderVlmChain(v, t) {
     notes.push(el("p", "bad", "Chỉ chạy được với task pick_place (đổi trong mục Cấu hình rồi chạy lại VLM)."));
   } else if (!o) {
     notes.push(el("p", "bad", `Perception không có khối #${step.object}: không lập kế hoạch được.`));
-  } else if (UI.vlmPlanning) {
+  } else if (UI.vlmPlanning || (m && m.state === "planning")) {
     bar.append(el("span", "", "Đang chạy thử cả chuỗi trong mô phỏng; robot chưa chuyển động…"));
   } else if (!plan || (m && m.state === "failed")) {
     bar.append(button(m ? "Lập kế hoạch lại" : "Lập kế hoạch chuyển động", "primary", busy, () => planVlm(v.id)),
@@ -745,19 +761,8 @@ function setupButtons() {
   $("flange-take").addEventListener("click", () => { if (UI.tele) takeFlange(UI.tele); sendTarget(); });
   $("flange-move").addEventListener("click", () => run("move_flange", flangeArgs(), "Đang lập kế hoạch…"));
   document.querySelectorAll("#flange input").forEach((input) => input.addEventListener("input", sendTarget));
-  $("vlm-run").addEventListener("click", async () => {
-    // câu trong ô Nhiệm vụ; ô trống thì dùng câu lệnh của cảnh hiện tại
-    const text = $("task-text").value.trim() || (UI.tele && UI.tele.task ? UI.tele.task.instruction : "");
-    const select = $("vlm-backend");
-    const label = select.selectedOptions.length ? select.selectedOptions[0].textContent : select.value;
-    try {
-      const result = await api("vlm_plan", {backend: select.value, instruction: text});
-      UI.vlmPending = result.id;
-      toast(`Đã gửi ảnh eih + câu lệnh tới ${label}; đang chờ VLM…`);
-    } catch (e) {
-      // lỗi đã hiện trong toast và trong nhật ký của server
-    }
-  });
+  $("vlm-run").addEventListener("click", () => sendVlm(false));
+  $("vlm-go").addEventListener("click", () => sendVlm(true));
   $("vlm-show").addEventListener("click", () => { if (UI.tele && UI.tele.vlm) showVlm(UI.tele.vlm); });
   $("vlm-close").addEventListener("click", () => { $("vlm-modal").hidden = true; });
   $("vlm-modal").addEventListener("click", (event) => {
